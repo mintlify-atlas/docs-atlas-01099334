@@ -1,0 +1,132 @@
+---
+title: "Hooks: automate agent lifecycle events"
+description: "Fire shell commands on agent lifecycle events to integrate thClaws with logging, notifications, version control, and any external tooling."
+---
+
+Hooks let you attach shell commands to agent lifecycle events without touching thClaws internals. Every time an event fires — a tool runs, a session starts, history compacts — your script runs too. Use hooks to pipe tool activity into your existing logging stack, trigger desktop notifications, auto-commit edits, or ping a webhook when the agent hits a permission wall.
+
+## Events
+
+thClaws exposes eight lifecycle events. Each event injects a set of environment variables your script can read.
+
+| Event | Fires when | Environment variables |
+|---|---|---|
+| `pre_tool_use` | Right before a tool runs | `THCLAWS_TOOL_NAME`, `THCLAWS_TOOL_INPUT` |
+| `post_tool_use` | After a tool returns successfully | `THCLAWS_TOOL_NAME`, `THCLAWS_TOOL_OUTPUT` |
+| `post_tool_use_failure` | After a tool errors | `THCLAWS_TOOL_NAME`, `THCLAWS_TOOL_ERROR` |
+| `permission_denied` | You deny a tool prompt | `THCLAWS_TOOL_NAME` |
+| `session_start` | When a session begins | `THCLAWS_SESSION_ID`, `THCLAWS_MODEL` |
+| `session_end` | On `/quit` or window close | `THCLAWS_SESSION_ID`, `THCLAWS_MODEL` |
+| `pre_compact` | Before history compaction runs | — |
+| `post_compact` | After compaction finishes | — |
+
+Every hook also receives `THCLAWS_HOOK_EVENT` set to the event name.
+
+## Configuration
+
+Add a `hooks` object to `.thclaws/settings.json` (project-scoped) or `~/.config/thclaws/settings.json` (user-scoped). Each key is an event name; each value is a shell snippet passed verbatim to `/bin/sh -c`.
+
+```json
+{
+  "hooks": {
+    "pre_tool_use":  "echo \"tool: $THCLAWS_TOOL_NAME\" >> /tmp/thclaws.log",
+    "post_tool_use": "echo \"done: $THCLAWS_TOOL_NAME\" >> /tmp/thclaws.log",
+    "session_start": "osascript -e 'display notification \"thClaws started\"'",
+    "session_end":   "osascript -e 'display notification \"thClaws ended\"'"
+  }
+}
+```
+
+Only configure the events you need — any key you omit is silently skipped.
+
+## Practical recipes
+
+<AccordionGroup>
+  <Accordion title="Log every Bash command to a file">
+    Filter on `THCLAWS_TOOL_NAME` to capture only the tools you care about. This example appends every `Bash` invocation with a timestamp to `~/.thclaws-bash.log`:
+
+    ```json
+    {
+      "hooks": {
+        "pre_tool_use": "[ \"$THCLAWS_TOOL_NAME\" = Bash ] && echo \"[$(date)] $THCLAWS_TOOL_INPUT\" >> ~/.thclaws-bash.log"
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="Desktop notification on session end">
+    Get a system notification when the agent finishes a session.
+
+    <CodeGroup>
+      ```json macOS
+      {
+        "hooks": {
+          "session_end": "osascript -e 'display notification \"Session done\" with title \"thClaws\"'"
+        }
+      }
+      ```
+
+      ```json Linux
+      {
+        "hooks": {
+          "session_end": "notify-send 'thClaws' 'Session done'"
+        }
+      }
+      ```
+    </CodeGroup>
+  </Accordion>
+
+  <Accordion title="Auto-commit after every successful edit">
+    Stage and commit every time `Edit` or `Write` succeeds. Add `--no-verify` only if your pre-commit hooks are causing problems — it bypasses them entirely.
+
+    ```json
+    {
+      "hooks": {
+        "post_tool_use": "[ \"$THCLAWS_TOOL_NAME\" = Edit -o \"$THCLAWS_TOOL_NAME\" = Write ] && git add -A && git commit -m 'thclaws: edit' --no-verify"
+      }
+    }
+    ```
+
+    <Warning>
+      `--no-verify` skips your pre-commit hooks. Use it cautiously and only when you trust the agent's output.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="Ping a webhook on permission denial">
+    Post a JSON payload to a webhook whenever the agent tries to run a tool and you deny it:
+
+    ```json
+    {
+      "hooks": {
+        "permission_denied": "curl -s -X POST -H 'Content-Type: application/json' -d \"{\\\"tool\\\": \\\"$THCLAWS_TOOL_NAME\\\"}\" https://hooks.example.com/denied"
+      }
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Failure handling
+
+If a hook exits with a non-zero status, thClaws prints a warning to stderr but **does not stop the agent**. The hook is fire-and-forget from the agent's perspective — it won't retry or block on the result.
+
+<Note>
+  Hooks run in the same working directory as thClaws, so relative file paths in your script resolve to the project sandbox root. Long-running hooks block the current turn. Background slow work with `command &` to keep turns snappy.
+</Note>
+
+## Debugging
+
+Run thClaws in verbose mode to see each hook invocation printed before execution:
+
+```bash
+thclaws --cli --verbose
+```
+
+Verbose mode shows the event name, the shell command, and any environment variables injected into the hook process.
+
+## What hooks can't do
+
+Hooks are **observers only** — they can read context via environment variables, but they cannot mutate a tool call or its input before it runs.
+
+<Info>
+  To block a tool from running at all, use the [`permissions.deny` list](/advanced/configuration) in settings. To change what a tool receives as input, ask the model to revise its output before calling the tool.
+</Info>

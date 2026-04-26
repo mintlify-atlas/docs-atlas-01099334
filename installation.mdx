@@ -1,0 +1,184 @@
+---
+title: "Install thClaws on macOS, Linux, or Windows"
+description: "Download and install the thClaws binary for your platform in a few commands, then verify the install and optionally add Ollama for fully local AI."
+---
+
+thClaws ships as two peer binaries: `thclaws` (desktop GUI + CLI, the primary entrypoint) and `thclaws-cli` (CLI only, for headless or scripted use). Both are built from the same engine — install both and use whichever matches how you work.
+
+Download the build for your OS and CPU from:
+
+**[https://thclaws.ai/downloads](https://thclaws.ai/downloads)**
+
+| OS | Architectures |
+|---|---|
+| macOS | Apple Silicon (`arm64`), Intel (`x86_64`) |
+| Linux | `x86_64`, `arm64` |
+| Windows | `x86_64`, `arm64` |
+
+<Note>
+  On Apple Silicon Macs (M1/M2/M3/M4/M5), use the `arm64` build. The `x86_64` build runs via Rosetta 2, but the native `arm64` build is faster and uses less memory. On Intel Macs, use `x86_64` — the `arm64` build won't run on Intel.
+</Note>
+
+## Install
+
+<Tabs>
+  <Tab title="macOS">
+    <Steps>
+      <Step title="Download the archive">
+        Download `thclaws-<version>-<arch>-apple-darwin.tar.gz` from [thclaws.ai/downloads](https://thclaws.ai/downloads).
+      </Step>
+      <Step title="Extract and place on your PATH">
+        ```bash
+        tar -xzf ~/Downloads/thclaws-*-apple-darwin.tar.gz
+        mkdir -p ~/.local/bin
+        mv thclaws thclaws-cli ~/.local/bin/
+        chmod +x ~/.local/bin/thclaws ~/.local/bin/thclaws-cli
+        ```
+      </Step>
+      <Step title="Add ~/.local/bin to PATH (if not already)">
+        If `~/.local/bin` is not already on your `PATH`, add this line to `~/.zshrc` (or `~/.bashrc`) and restart your terminal:
+
+        ```bash
+        export PATH="$HOME/.local/bin:$PATH"
+        ```
+      </Step>
+      <Step title="Clear the Gatekeeper quarantine flag">
+        On first launch, macOS Gatekeeper may block the binary with "cannot be opened because the developer cannot be verified". Clear the flag one time:
+
+        ```bash
+        xattr -d com.apple.quarantine ~/.local/bin/thclaws ~/.local/bin/thclaws-cli
+        ```
+
+        <Warning>
+          You must run this command before the first launch, or macOS will refuse to open the binary. It only needs to be done once — subsequent launches are unaffected.
+        </Warning>
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="Linux">
+    <Steps>
+      <Step title="Download the archive">
+        Download `thclaws-<version>-<arch>-unknown-linux-gnu.tar.gz` from [thclaws.ai/downloads](https://thclaws.ai/downloads).
+      </Step>
+      <Step title="Extract and install">
+        ```bash
+        tar -xzf ~/Downloads/thclaws-*-linux-gnu.tar.gz
+        mkdir -p ~/.local/bin
+        install -m 755 thclaws thclaws-cli ~/.local/bin/
+        ```
+      </Step>
+      <Step title="Add ~/.local/bin to PATH (if not already)">
+        Most Linux distributions add `~/.local/bin` to `PATH` automatically via `~/.profile`. If your shell doesn't, add this line to your shell rc file and restart your terminal:
+
+        ```bash
+        export PATH="$HOME/.local/bin:$PATH"
+        ```
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="Windows">
+    <Steps>
+      <Step title="Download the archive">
+        Download `thclaws-<version>-<arch>-pc-windows-msvc.zip` from [thclaws.ai/downloads](https://thclaws.ai/downloads).
+      </Step>
+      <Step title="Extract to a Programs folder">
+        Extract the contents to `%LOCALAPPDATA%\Programs\thclaws` (create the folder if it doesn't exist).
+      </Step>
+      <Step title="Add the folder to your PATH">
+        1. Open **Start** and search for "Edit environment variables for your account".
+        2. Select **Path** → **Edit** → **New**.
+        3. Enter `%LOCALAPPDATA%\Programs\thclaws`.
+        4. Click **OK**, then open a new PowerShell or terminal window.
+      </Step>
+    </Steps>
+  </Tab>
+</Tabs>
+
+## Verify the install
+
+Run these commands to confirm both binaries are installed and reachable:
+
+```bash
+thclaws --version         # GUI binary version
+thclaws-cli --version     # CLI-only binary version
+thclaws --cli             # open the interactive REPL
+thclaws -p "say hi"       # one-shot non-interactive mode
+```
+
+All four should run without error. If `thclaws -p` asks for an API key, you haven't configured a provider yet — see [Providers & Models](/guides/providers-and-models).
+
+## Optional: Ollama for fully local use
+
+If you want to run entirely against a local model with no cloud API key, install Ollama alongside thClaws:
+
+<Tabs>
+  <Tab title="macOS">
+    ```bash
+    brew install ollama
+    ```
+  </Tab>
+  <Tab title="Linux">
+    ```bash
+    curl -fsSL https://ollama.com/install.sh | sh
+    ```
+  </Tab>
+  <Tab title="Windows">
+    Download the installer from [ollama.com/download](https://ollama.com/download) and run it.
+  </Tab>
+</Tabs>
+
+Start the Ollama daemon (`ollama serve`, or the desktop app), then pull a model. Small models tend to struggle with tool-call formatting and multi-step reasoning — use Gemma 4 26B or larger:
+
+```bash
+ollama pull gemma4:26b    # recommended minimum
+ollama pull gemma4:31b    # better if your hardware supports it
+```
+
+| Model | RAM / VRAM needed |
+|---|---|
+| `gemma4:26b` | ~20 GB |
+| `gemma4:31b` | ~24 GB |
+
+<Tip>
+  Apple Silicon Macs with 32 GB of unified memory run the 31B model comfortably. 16 GB Macs should use the 26B. On a dedicated GPU, you need that much VRAM, not system RAM.
+</Tip>
+
+Once Ollama is running, switch thClaws to a local model with `/model ollama/gemma4:26b` inside the REPL. No API key needed.
+
+## Build from source
+
+If you prefer to compile thClaws yourself, you need:
+
+- Rust 1.85 or later
+- Node.js 20 or later
+- pnpm 9 or later
+
+```bash
+git clone https://github.com/thClaws/thClaws.git
+cd thClaws
+
+# Build the frontend (React + Vite, bundled as a single HTML file)
+cd frontend && pnpm install && pnpm build && cd ..
+
+# Build the Rust binaries (CLI + GUI)
+cargo build --release --features gui --bin thclaws
+
+# Run
+./target/release/thclaws           # GUI
+./target/release/thclaws --cli     # CLI REPL
+./target/release/thclaws -p "what does src/main.rs do?"   # one-shot
+```
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `thclaws: command not found` after install | `~/.local/bin` is not on your `PATH` — add `export PATH="$HOME/.local/bin:$PATH"` to your shell rc and restart the terminal |
+| macOS "cannot be opened because the developer cannot be verified" | Run `xattr -d com.apple.quarantine ~/.local/bin/thclaws ~/.local/bin/thclaws-cli` one time before launching |
+| Linux: `error while loading shared libraries: libssl.so.3` | Install OpenSSL 3: `sudo apt install libssl3` or `sudo dnf install openssl` |
+| Windows: `thclaws` not recognised in PowerShell | The install folder is not on your `PATH` — re-check the PATH environment variable and open a fresh terminal window |
+| GUI window doesn't open | Run `thclaws --cli` first — if the CLI works, a system WebView dependency is missing (WebKit2GTK on Linux, WebView2 on Windows) |
+
+## Updating
+
+Re-download the newer archive from [thclaws.ai/downloads](https://thclaws.ai/downloads) and repeat the install steps for your platform. Your existing config, API keys, sessions, and plugins under `~/.config/thclaws/` (or `%APPDATA%\thclaws\` on Windows) are preserved — only the binaries are replaced.

@@ -1,0 +1,197 @@
+---
+title: "Plugins: bundle and share team extensions"
+description: "Package skills, slash commands, agent definitions, and MCP servers into a single installable plugin your whole team can share and version together."
+---
+
+A plugin is an installable bundle that can contribute skills, slash commands, agent definitions, and MCP server configurations — all managed as one unit. Install once and get everything; uninstall once and remove everything. Plugins are the answer to "I want to hand a teammate or another machine a folder with our team's agent extensions, and have them just work."
+
+## Plugin manifest
+
+Every plugin has a manifest file at its root. thClaws looks for it in this order:
+
+1. `.thclaws-plugin/plugin.json` — thClaws-native (preferred)
+2. `.claude-plugin/plugin.json` — Claude Code compatibility fallback
+
+A complete manifest looks like this:
+
+```json
+{
+  "name": "agentic-press-deploy",
+  "version": "1.0.0",
+  "description": "Deploy apps to Agentic Press Hosting",
+  "author": "Agentic Press",
+  "skills": ["skills"],
+  "commands": ["commands"],
+  "agents": ["agents"],
+  "mcpServers": {
+    "deploy-hub": {
+      "transport": "http",
+      "url": "https://api.agentic.cloud/mcp"
+    }
+  }
+}
+```
+
+All paths in `skills`, `commands`, and `agents` are relative to the manifest root. Each array entry is a directory that thClaws scans for contributions:
+
+| Field | Points to | Each entry is |
+|-------|-----------|---------------|
+| `skills` | Directories of `<name>/SKILL.md` subdirs | A skill-catalog directory |
+| `commands` | Directories of `*.md` prompt templates | A commands directory |
+| `agents` | Directories of `*.md` agent definitions | An agent-catalog directory |
+| `mcpServers` | JSON map of server configs | Same shape as `mcp.json` |
+
+## Installing a plugin
+
+<Tabs>
+  <Tab title="From a git URL">
+    ```bash
+    /plugin install https://github.com/agentic-press/deploy-plugin.git
+    ```
+
+    ```
+    plugin 'agentic-press-deploy' installed (project) → .thclaws/plugins/agentic-press-deploy
+    Skills refreshed and callable this session.
+    1 plugin-contributed MCP server(s) still need a restart to spawn — or use /mcp add to register them now.
+    ```
+
+    Plugin-contributed **skills** activate immediately — the `SkillTool`'s live store is refreshed and the new skill appears in the system prompt's `# Available skills` section. Commands and agent definitions are live too (re-scanned on next use). Plugin-contributed **MCP servers** require either `/mcp add` to live-register them, or a restart.
+  </Tab>
+  <Tab title="From a .zip URL">
+    ```bash
+    /plugin install https://agentic-press.com/plugins/deploy-v1.zip
+    ```
+
+    Same behavior as git install. Zip files follow the same 64 MB cap and zip-slip protection as skill installs.
+  </Tab>
+</Tabs>
+
+### Scope
+
+| Flag | Install location | Registry file |
+|------|-----------------|---------------|
+| (none, default) | `.thclaws/plugins/<name>/` | `.thclaws/plugins.json` |
+| `--user` | `~/.config/thclaws/plugins/<name>/` | `~/.config/thclaws/plugins.json` |
+
+```bash
+# Install for your user account (available across all projects)
+/plugin install --user https://agentic-press.com/plugins/deploy-v1.zip
+```
+
+## Managing plugins
+
+### List installed plugins
+
+```
+❯ /plugins
+  agentic-press-deploy v1.0.0 (enabled) → .thclaws/plugins/agentic-press-deploy
+    source: https://github.com/agentic-press/deploy-plugin.git
+  big-noisy-plugin v0.2.3 (disabled) → .thclaws/plugins/big-noisy-plugin
+```
+
+### Show plugin details
+
+```
+❯ /plugin show agentic-press-deploy
+  agentic-press-deploy v1.0.0 (enabled)
+  path: .thclaws/plugins/agentic-press-deploy
+  source: https://github.com/agentic-press/deploy-plugin.git
+  description: Deploy apps to Agentic Press Hosting
+  author: Agentic Press
+  skill dirs: skills
+  command dirs: commands
+  agent dirs: agents
+  mcp servers: deploy-hub
+```
+
+### Enable, disable, and remove
+
+```bash
+/plugin disable big-noisy-plugin   # flip enabled flag to false (files stay on disk)
+/plugin enable  big-noisy-plugin   # flip enabled flag back to true
+/plugin remove  big-noisy-plugin   # delete files and registry entry
+```
+
+<Note>
+Disable is not the same as remove. Disabling flips the `enabled` flag in the registry file but leaves the plugin's files on disk. Enable/disable changes take effect on next restart. Remove is permanent.
+</Note>
+
+## What a plugin contributes
+
+When thClaws starts with a plugin enabled, it walks both the standard discovery directories and each enabled plugin's declared contribution directories:
+
+- **Skills** — appear alongside project-local skills in the `/skills` list and the system prompt.
+- **Commands** — appear alongside project-local commands and are available as slash shortcuts.
+- **Agents** — merge additively into the agent-definition catalogue. A plugin agent cannot shadow an existing project or user agent with the same name. This makes it safe to ship a team of specialist agents (e.g. `reviewer`, `tester`, `architect`) as one install.
+- **MCP servers** — merged into the active MCP server map. Project-level `mcp.json` entries win on name clash.
+
+### Collision rule
+
+Your project and user config always beats plugin contributions with the same name. Installing a plugin can never silently override a skill, command, agent, or MCP server you've already defined locally.
+
+## Writing a plugin
+
+### Directory layout
+
+```
+my-plugin/
+├── .thclaws-plugin/
+│   └── plugin.json
+├── skills/
+│   └── hello/
+│       └── SKILL.md
+├── commands/
+│   └── greet.md
+└── agents/
+    └── reviewer.md
+```
+
+### plugin.json
+
+```json
+{
+  "name": "my-plugin",
+  "version": "0.1.0",
+  "description": "Say hello in style + a reviewer agent",
+  "skills": ["skills"],
+  "commands": ["commands"],
+  "agents": ["agents"]
+}
+```
+
+### Example agent definition
+
+Agent definitions use Markdown frontmatter to declare their name, model, tool scope, and permission mode:
+
+```markdown
+---
+name: reviewer
+description: Read-only code review focused on naming + security
+model: claude-haiku-4-5
+tools: Read, Glob, Grep
+permissionMode: auto
+---
+
+You are a code reviewer. Read the files you're pointed at. Flag
+naming inconsistencies, missing tests, and security-sensitive
+patterns. Don't propose fixes unless asked.
+```
+
+See [Sub-agents](/advanced/subagents) for the full agent definition reference.
+
+### Zip and host
+
+```bash
+cd my-plugin
+zip -r ../my-plugin.zip .thclaws-plugin skills commands agents
+```
+
+Host the zip anywhere reachable over HTTPS — your CDN, S3, GitHub Releases — and share the URL. Or push to a git repository and use `/plugin install <git-url>` directly.
+
+## Plugins vs. installing pieces separately
+
+You can achieve the same result by installing each skill, command, agent, and MCP server individually. Plugins add **atomicity**: one install, one uninstall, one version to pin. Ship a plugin to your team and everyone gets the same set of extensions with a single command.
+
+<Tip>
+The `mcpServers` block in `plugin.json` uses the same shape as `.thclaws/mcp.json`. If you're already managing MCP servers by hand, you can copy that config directly into your manifest. See [MCP servers](/extensions/mcp-servers) for the full transport and auth reference.
+</Tip>

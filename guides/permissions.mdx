@@ -1,0 +1,186 @@
+---
+title: "Permissions and safety controls in thClaws"
+description: "Control which tools run automatically and which require your approval, configure fine-grained allow and deny lists, and understand the filesystem sandbox."
+---
+
+thClaws runs tools on your behalf — it edits files, executes shell commands, fetches URLs, and invokes MCP servers. Permissions decide which of those actions happen automatically and which require your explicit approval before proceeding.
+
+---
+
+## Two permission modes
+
+| Mode | Behavior |
+|---|---|
+| `auto` (default) | All tools run automatically. Useful for unattended runs and agent pipelines. |
+| `ask` | Mutating and destructive tools prompt for approval. Read-only tools run automatically. |
+
+Set the mode at startup:
+
+```bash
+thclaws --cli --permission-mode auto   # explicit default — all tools run freely
+thclaws --cli --permission-mode ask    # require approval for mutating tools
+thclaws --cli --accept-all             # alias for --permission-mode auto
+```
+
+Or switch mid-session:
+
+```
+❯ /permissions auto
+permissions: auto
+
+❯ /permissions ask
+permissions: ask
+```
+
+---
+
+## The approval prompt
+
+In `ask` mode, when the agent wants to run a mutating tool you see a prompt:
+
+```
+[tool: Bash: npm install express] ?
+ [y] yes   [n] no   [yolo] approve everything for this session
+```
+
+- **`y`** — approve this one call. The tool runs and the next mutating call will prompt again.
+- **`n`** — deny it. The model receives `tool was denied` as the result and typically revises its approach.
+- **`yolo`** — flip to `auto` for the rest of the session. This call runs and every subsequent call runs without asking.
+
+A `⚠` marker appears alongside commands that look destructive — `rm -rf`, `sudo`, `curl … | sh`, `dd`, `mkfs`, and similar — so you can review carefully before typing `y`.
+
+---
+
+## Read-only vs mutating tool defaults
+
+In `ask` mode, read-only tools run automatically and mutating tools prompt. The defaults are:
+
+| Read-only (runs automatically) | Mutating (prompts for approval) |
+|---|---|
+| `Ls`, `Read`, `Glob`, `Grep` | `Write`, `Edit` |
+| `AskUser`, `EnterPlanMode`, `ExitPlanMode` | `Bash` |
+| `TaskCreate`, `TaskUpdate`, `TaskGet`, `TaskList` | `WebFetch`, `WebSearch` |
+| | `Task` (spawn subagent) |
+| | All MCP tools |
+
+The intent: reading your code is always free; changing code, running commands, or reaching the network is a deliberate choice.
+
+---
+
+## Fine-grained allow and deny lists
+
+For project or user configuration, add a `permissions` field to `.thclaws/settings.json` or `~/.config/thclaws/settings.json`.
+
+### Simple mode string
+
+```json
+{ "permissions": "auto" }
+```
+
+### Claude Code-style allow/deny
+
+```json
+{
+  "permissions": {
+    "allow": ["Read", "Glob", "Grep", "Write", "Edit", "Bash(*)"],
+    "deny":  ["WebFetch"]
+  }
+}
+```
+
+- Entries in `allow` run without prompting — implicit `auto` for those tools only.
+- Entries in `deny` never run; attempts return an error to the model.
+- `Bash(*)` allows all bash commands. `Bash(git *)` restricts the allow to git commands only (glob matching on the command string).
+
+### Flat form
+
+```json
+{
+  "permissions": "auto",
+  "allowedTools": ["Read", "Write", "Edit", "Bash", "Grep", "Glob"],
+  "disallowedTools": ["WebFetch", "WebSearch"]
+}
+```
+
+Both shapes are valid and can be combined. The flat `allowedTools` / `disallowedTools` keys are equivalent to the nested `allow` / `deny` array.
+
+---
+
+## CLI flags for a single run
+
+Override permissions for one process without touching `settings.json`:
+
+```bash
+thclaws --cli \
+  --permission-mode auto \
+  --allowed-tools "Read,Write,Edit,Bash" \
+  --disallowed-tools "WebFetch"
+```
+
+Flags apply to that process only and do not persist to disk.
+
+---
+
+## Filesystem sandbox
+
+Independent of the permission prompt, **file tools are always scoped to the working directory**. Paths that escape via `..`, absolute paths pointing outside the root, or symlink traversal are rejected before the tool runs — regardless of permission mode.
+
+This boundary is what makes `yolo` mode less risky: even with all tools auto-approved, the agent cannot read or modify files outside the project tree.
+
+<Tip>
+  If you need the agent to touch something outside the current directory, either launch thClaws from a parent directory (which widens the sandbox to include the target), or copy or symlink the file into the working directory first.
+</Tip>
+
+---
+
+## MCP stdio spawn allowlist
+
+MCP stdio servers are subprocesses spawned from a JSON config file that may have been cloned from an untrusted repository. Because the `command` field is an arbitrary binary path, thClaws gates every **first-time** spawn through a separate approval prompt:
+
+```
+[mcp] New MCP stdio server wants to spawn:
+      name:    filesystem-mcp
+      command: npx
+      args:    @modelcontextprotocol/server-filesystem /tmp
+
+This will run the binary with your user privileges. Only
+approve if you trust the MCP config that requested it.
+Approve and remember? [y/N]
+```
+
+Answering `y` persists the `command` string to `~/.config/thclaws/mcp_allowlist.json`. Future spawns of the same command proceed without prompting. The allowlist is keyed on `command` only — changing args does not re-trigger the prompt, so be deliberate when approving general-purpose runners like `npx` or `python`.
+
+<Warning>
+  In headless contexts (CI runners, GUI with no controlling TTY), thClaws fails closed — it will not spawn an MCP server without an allowlist entry unless you explicitly set `THCLAWS_MCP_ALLOW_ALL=1` in a trusted environment. Do not set that variable on a shared machine or via a project `.env` file — the dotenv loader blocks it for exactly this reason.
+</Warning>
+
+---
+
+## Per-agent overrides
+
+When using [Agent Teams](/advanced/agent-teams) or spawning subagents with the `Task` tool, each agent definition file can set its own `permissionMode`. This lets you, for example, give a reviewer agent read-only access even when the lead agent is running in `auto` mode. See [Subagents](/advanced/subagents) and [Agent teams](/advanced/agent-teams) for the agent definition file format.
+
+---
+
+## Quick reference
+
+<CardGroup cols={2}>
+  <Card title="Startup flags" icon="terminal">
+    ```bash
+    --permission-mode ask|auto
+    --accept-all
+    --allowed-tools "Read,Bash"
+    --disallowed-tools "WebFetch"
+    ```
+  </Card>
+  <Card title="settings.json" icon="gear">
+    ```json
+    {
+      "permissions": {
+        "allow": ["Bash(git *)"],
+        "deny": ["WebFetch"]
+      }
+    }
+    ```
+  </Card>
+</CardGroup>

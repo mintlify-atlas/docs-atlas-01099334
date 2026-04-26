@@ -1,0 +1,118 @@
+---
+title: "Contributing to thClaws"
+description: "How to contribute to thClaws — development setup, build commands, PR workflow, code style, security disclosure, and license details."
+---
+
+thClaws is open source, dual-licensed under MIT and Apache-2.0. Contributions from everyone are welcome — whether that's a bug report, documentation improvement, code fix, or a new plugin that extends the platform without touching core.
+
+## Ways to contribute
+
+<CardGroup cols={2}>
+  <Card title="Bug reports" icon="bug">
+    File an issue with the bug report template. Minimal reproduction steps make a significant difference in resolution time.
+  </Card>
+  <Card title="Feature requests" icon="lightbulb">
+    File an issue with the feature request template. Describe the problem you're solving, not just the proposed solution.
+  </Card>
+  <Card title="Documentation" icon="book">
+    Typo fixes, clarity improvements, and added examples are always welcome. No issue required for small corrections.
+  </Card>
+  <Card title="Code" icon="code">
+    Bug fixes, performance improvements, and feature implementations. For anything non-trivial, open an issue first to align on approach.
+  </Card>
+  <Card title="Plugins and skills" icon="puzzle">
+    Extend thClaws via the [plugin system](/extensions/plugins) or [skills](/extensions/skills) without modifying core. The best extensions can be linked from the docs.
+  </Card>
+  <Card title="MCP servers" icon="server">
+    Build and publish [MCP servers](/extensions/mcp-servers) that thClaws users can install with a single `/mcp add` command.
+  </Card>
+</CardGroup>
+
+## Development setup
+
+**Prerequisites:** Rust 1.85+, Node.js 20+, pnpm 9+.
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/thClaws/thClaws.git
+    cd thClaws
+    ```
+  </Step>
+  <Step title="Build the frontend">
+    ```bash
+    cd frontend && pnpm install && pnpm build && cd ..
+    ```
+    The frontend is a React + Vite app bundled as a single HTML file embedded in the Rust binary.
+  </Step>
+  <Step title="Build and test Rust">
+    ```bash
+    cargo build --features gui
+    cargo test --features gui
+    ```
+    Build output lands at `target/release/thclaws` from the repo root (the workspace `Cargo.toml` was added in v0.3.3; earlier versions required building from `crates/core/`).
+  </Step>
+</Steps>
+
+## Useful commands
+
+| Command | Purpose |
+|---|---|
+| `cargo test --features gui` | Run the full test suite |
+| `cargo fmt --check` | Verify formatting |
+| `cargo clippy --features gui -- -D warnings` | Lint |
+| `cd frontend && pnpm tsc --noEmit` | Type-check the frontend |
+| `cargo run --features gui` | Launch the GUI |
+| `cargo run -- --cli` | Launch the CLI REPL |
+
+## Pull request workflow
+
+<Steps>
+  <Step title="Fork and branch">
+    Fork the repo on GitHub and create a feature branch from `main`.
+  </Step>
+  <Step title="Write commits">
+    Use descriptive commit messages. thClaws loosely follows [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`) but it is not strictly enforced.
+  </Step>
+  <Step title="Test and lint">
+    Run `cargo test --features gui` and confirm there are no new warnings. Run `cargo fmt` and address clippy findings.
+  </Step>
+  <Step title="Open the PR">
+    Push your branch and open a pull request using the PR template. Reference any issues the PR closes or relates to.
+  </Step>
+</Steps>
+
+## Code style
+
+- **Default to no comments.** Only add a comment when the *why* is non-obvious — not the *what*.
+- **Small, focused PRs.** Prefer incremental changes over large sweeping rewrites.
+- **Match surrounding style.** If the adjacent code uses a particular pattern, follow it.
+- **Keep changes in-scope.** Don't refactor unrelated code in the same PR.
+- **Add tests for new features.** Tests belong alongside the implementation, not in a follow-up.
+
+## Community
+
+- **GitHub Discussions** — open-ended questions and ideas
+- **GitHub Issues** — bug reports and feature requests
+- **Email** — security disclosures and sensitive topics: security@thaigpt.com
+
+<Note>
+Before posting to Discussions or Issues, search existing threads to see if your topic has already been covered.
+</Note>
+
+## Security disclosure
+
+If you discover a vulnerability, **do not** open a public GitHub issue. Instead, follow the responsible disclosure process described in `SECURITY.md` in the repository, or contact [security@thaigpt.com](mailto:security@thaigpt.com) directly.
+
+## Code of conduct
+
+By participating in this project you agree to abide by the [Contributor Covenant 2.1](https://www.contributor-covenant.org/version/2/1/code_of_conduct/) Code of Conduct. The full text is in `CODE_OF_CONDUCT.md` at the repo root.
+
+## License
+
+thClaws is dual-licensed. You may use it under either:
+
+- [MIT License](https://opensource.org/licenses/MIT)
+- [Apache License 2.0](https://opensource.org/licenses/Apache-2.0)
+
+at your option. By submitting a pull request, you agree that your contribution is licensed under the same dual-license terms.

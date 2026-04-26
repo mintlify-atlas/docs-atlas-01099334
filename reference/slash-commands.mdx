@@ -1,0 +1,154 @@
+---
+title: "Slash command reference"
+description: "Every built-in slash command in thClaws, organized by category — from session management and model switching to knowledge bases and agent behavior."
+---
+
+Slash commands are the control plane of thClaws. Type `/` followed by a command name instead of sending the line to the model. Type `/help` at any time to see the full list directly in your session.
+
+<Info>
+Every command in this reference works identically from the CLI REPL, the GUI's Terminal tab, and the GUI's Chat tab. The same dispatcher handles `/<word>` input across all three surfaces. Commands that mutate live state — `/mcp add`, `/skill install`, `/plugin install`, `/kms use` — take effect in the current session without a restart.
+</Info>
+
+## Resolution order
+
+When you type `/<word>`, thClaws resolves it in this order:
+
+<Steps>
+  <Step title="Built-in command">
+    Checked first — the full table below. Built-ins always win; skills can never shadow them.
+  </Step>
+  <Step title="Installed skill">
+    Rewrites the line into a `Skill(name: "word")` invocation. See [Skills](/extensions/skills) for the skill format.
+  </Step>
+  <Step title="Legacy prompt command">
+    A `.md` template from a `commands/` directory, with `$ARGUMENTS` substituted (described below).
+  </Step>
+  <Step title="Unknown">
+    Displays a yellow error if none of the above match.
+  </Step>
+</Steps>
+
+## Built-in commands
+
+### Session and model
+
+| Command | What it does |
+|---|---|
+| `/help` | Show all built-in commands |
+| `/model [NAME]` | Show current model, or switch to NAME (validated; typos revert) |
+| `/models` | List available models from the current provider |
+| `/provider [NAME]` | Show current provider, or switch |
+| `/providers` | List every provider and its default model |
+| `/save` | Force-save the current session to disk |
+| `/load ID\|NAME` | Load a session by id, id-prefix, or title |
+| `/sessions` | List saved sessions (newest first) |
+| `/rename [NAME]` | Rename the current session (no arg clears the title) |
+| `/resume ID\|NAME` | Restart with a session loaded (equivalent to the `--resume` CLI flag) |
+| `/clear` | Wipe in-memory history (does not touch saved files) |
+| `/history` | Print a message-count summary |
+| `/compact` | Summarise history to free tokens |
+| `/cwd` | Show the working directory (sandbox root) |
+
+### Memory and context
+
+| Command | What it does |
+|---|---|
+| `/memory` | List memory entries |
+| `/memory read NAME` | Print a named memory entry |
+| `/context` | Show the combined system prompt (project + agents + skills catalog) |
+
+### Tools, skills, plugins, and MCP
+
+| Command | What it does |
+|---|---|
+| `/skills` | List loaded skills |
+| `/skill show NAME` | Full description and path for a skill |
+| `/skill install [--user] <url> [name]` | Install a skill from a git or `.zip` URL |
+| `/<skill-name> [args]` | Invoke an installed skill directly |
+| `/plugins` | List installed plugins (enabled and disabled) |
+| `/plugin install [--user] <url>` | Install a plugin bundle |
+| `/plugin remove [--user] <name>` | Uninstall a plugin |
+| `/plugin enable [--user] <name>` | Enable a disabled plugin |
+| `/plugin disable [--user] <name>` | Disable without uninstalling |
+| `/plugin show <name>` | Show manifest details |
+| `/mcp` | List active MCP servers and their tools |
+| `/mcp add [--user] <name> <url>` | Register a remote (HTTP) MCP server |
+| `/mcp remove [--user] <name>` | Remove an MCP server from config |
+
+### Knowledge bases
+
+| Command | What it does |
+|---|---|
+| `/kms` (or `/kms list`) | List every discoverable KMS; `*` marks ones attached to this project |
+| `/kms new [--project] NAME` | Create a new KMS (default scope is user) |
+| `/kms use NAME` | Attach a KMS to this project's chats |
+| `/kms off NAME` | Detach a KMS |
+| `/kms show NAME` | Print the KMS's `index.md` |
+| `/kms ingest NAME FILE [--alias ALIAS] [--force]` | Ingest a file into a KMS as a new page; sidebar refreshes live |
+
+See [Knowledge bases](/guides/knowledge-bases) for the full KMS concept and workflow.
+
+### Agent behavior
+
+| Command | What it does |
+|---|---|
+| `/permissions MODE` | Switch between `auto` and `ask` mid-session |
+| `/thinking BUDGET` | Extended-thinking token budget (0 = off; Anthropic models only) |
+| `/tasks` | List tasks and todos the agent has created |
+| `/config key=val` | Override a config value for this session only |
+| `/team` | Attach to the team tmux session, or show team status |
+| `/doctor` | Run diagnostic checks |
+| `/usage` | Token usage by provider and model |
+| `/version` | Show the thClaws version and commit SHA |
+| `/quit` | Exit |
+
+### Shell escape
+
+| Command | What it does |
+|---|---|
+| `! <command>` | Run `<command>` in the terminal directly, bypassing the agent |
+
+Use shell escape for quick sanity checks without spending model tokens:
+
+```bash
+! git status
+! ls -la
+! curl -s https://api.example.com/health
+```
+
+## Writing your own slash commands
+
+### Quick commands (legacy prompt templates)
+
+For simple one-liners, create a `.md` file inside `.thclaws/commands/`. The filename becomes the command name.
+
+```markdown
+# .thclaws/commands/review.md
+---
+description: Code review a branch
+---
+Review the diff from `main` to HEAD. Flag security issues, bad naming,
+and missing tests. Focus on $ARGUMENTS.
+```
+
+Then invoke it:
+
+```
+❯ /review authentication
+(/review → prompt from .thclaws/commands/review.md)
+Reviewing the diff, focused on authentication…
+```
+
+`$ARGUMENTS` expands to whatever you typed after the command name. If the template has no `$ARGUMENTS` placeholder and you typed additional text, it is appended on a blank line.
+
+### Skills (recommended for complex workflows)
+
+For anything beyond a simple prompt — scripts, scaffolding, multi-step workflows — create a [skill](/extensions/skills) instead. Skills have the same `/<name>` invocation syntax but also get a tool the model can call automatically when the request matches.
+
+<Tip>
+Use the legacy prompt template format for ad-hoc prompts you want to keep handy. Use skills when you need to ship logic, scripts, or packaged behaviors that teammates or the broader community can install.
+</Tip>
+
+### Plugins (for bundles)
+
+To distribute a set of skills, commands, agent definitions, and MCP servers together, bundle them as a [plugin](/extensions/plugins). One install, one uninstall, one version to pin.

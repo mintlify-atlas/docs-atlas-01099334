@@ -1,0 +1,116 @@
+---
+title: "Subagents: delegate tasks to isolated agents"
+description: "Use the Task tool to spawn isolated sub-agents with their own tool registries, keeping complex subtasks out of your main agent's context."
+---
+
+The `Task` tool lets the main agent delegate work to a sub-agent: a fresh, isolated instance with its own tool scope and a single goal. Sub-agents run in-process inside thClaws — no extra OS processes, negligible overhead. The parent agent sees only the sub-agent's final text response; all the intermediate tool calls stay out of the main context window.
+
+Sub-agents are the right tool for branching exploration, focused subtasks, and specialised roles like a read-only code reviewer. For true concurrency across multiple parallel work streams, see [Agent Teams](/advanced/agent-teams).
+
+## When to use subagents vs teams
+
+| | Subagents | Agent Teams |
+|---|---|---|
+| **Process model** | In-process, one agent at a time | Multiple `thclaws --team-agent` OS processes |
+| **Parallelism** | Serial (depth, not concurrency) | Truly concurrent |
+| **Isolation** | Shared sandbox | Optional git worktree per teammate |
+| **Messaging** | None — child returns a string | Filesystem mailbox + task queue |
+| **Overhead** | Negligible | High — spins up 1+ extra processes |
+| **Best for** | Focus a sub-problem, reduce context | Parallel streams with coordination |
+
+Start with subagents. Reach for teams only when the work genuinely fans out — for example, building backend and frontend at the same time.
+
+## Agent definition files
+
+You define sub-agent behaviour in Markdown files with YAML frontmatter. thClaws discovers agent definitions in these directories in order (later entries override earlier ones on name collision):
+
+1. `~/.claude/agents/*.md` — user Claude Code compat
+2. `~/.config/thclaws/agents/*.md` — user-global thClaws
+3. `.claude/agents/*.md` — project Claude Code compat
+4. `.thclaws/agents/*.md` — project-local thClaws (highest priority)
+5. Plugin-contributed agent dirs (additive — plugins cannot shadow the above)
+
+Here is a complete example definition for a read-only code reviewer:
+
+```markdown
+---
+name: reviewer
+description: Read-only code review focused on naming + security
+model: claude-haiku-4-5
+tools: Read, Glob, Grep
+permissionMode: auto
+---
+
+You are a code reviewer. Look at the code the parent points you at.
+Flag:
+- Naming inconsistencies with the project's AGENTS.md conventions.
+- Missing tests alongside new code.
+- Security-sensitive patterns (raw SQL, unsanitised input).
+
+Return a concise bullet list. Don't propose fixes unless asked.
+```
+
+### Frontmatter reference
+
+| Field | Purpose |
+|---|---|
+| `name` | Unique identifier (defaults to the filename stem) |
+| `description` | Shown to the parent agent so it knows when to delegate |
+| `model` | Model override for this sub-agent only |
+| `tools` | Comma-separated allowlist of tool names |
+| `disallowedTools` | Tool denylist (applied after `tools`) |
+| `permissionMode` | `auto` or `ask` — useful for read-only agents |
+| `maxTurns` | Max iterations before the sub-agent stops (default 200) |
+| `color` | Terminal colour for child output lines |
+| `isolation` | `worktree` — give this agent its own git worktree (teams only) |
+
+<Note>
+  `tools` overrides the global tool registry for that sub-agent. Set it to `Read, Glob, Grep` to create a provably read-only agent that physically cannot write files.
+</Note>
+
+## How the Task tool works
+
+You don't call `Task` directly in normal use. The parent agent sees the list of available agent definitions in its system prompt and decides when delegation makes sense. When it does, it calls:
+
+```
+Task(agent: "reviewer", prompt: "Check src/api for naming violations")
+```
+
+The sub-agent runs, makes its own tool calls, and returns a single text response. Here is what that looks like in the terminal:
+
+```
+❯ are the REST endpoints consistent with our naming convention in AGENTS.md?
+
+[tool: Task: (agent=reviewer, prompt=Check every route under src/api…)]
+  [child:reviewer] Using Glob to find route files…
+  [child:reviewer] Found 14 routes; 3 don't match the convention
+[tool: Task] ✓
+
+Looking at the sub-agent's findings:
+- src/api/v1/getUsers.ts should be get_users.ts per convention.
+- src/api/v1/FetchOrders.ts should be fetch_orders.ts.
+- src/api/v2/createPost.ts should be create_post.ts.
+```
+
+The intermediate `[child:reviewer]` lines are filtered from the parent's context.
+
+## Recursion depth
+
+A sub-agent can spawn further sub-agents, up to a maximum depth of 3:
+
+```
+parent (depth 0)
+ ├─ reviewer (depth 1) — "look at auth routes"
+ │   └─ specialist (depth 2) — "audit JWT signing"
+ └─ tester (depth 1) — "write integration tests"
+```
+
+At depth 3, the `Task` tool disables itself to prevent runaway chains. Design your agent hierarchies to stay within two levels in practice — depth 2 is already deeply nested.
+
+## Plugin-contributed agents
+
+Plugins can ship agent definitions alongside their other assets. Plugin-contributed agents are merged **additively** after the standard directories: a plugin cannot override a user-level or project-level agent with the same name.
+
+- Installing a plugin that ships a `reviewer` + `tester` + `architect` makes all three available immediately via `Task`.
+- If you later add your own `.thclaws/agents/reviewer.md`, your definition wins — the plugin's is ignored.
+- Run `/plugin show <name>` to see which agent directories a plugin contributes.

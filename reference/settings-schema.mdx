@@ -1,0 +1,126 @@
+---
+title: "Settings schema: .thclaws/settings.json"
+description: "Complete reference for every field in thClaws's settings file — permissions, tools, model, thinking budget, hooks, KMS, and more."
+---
+
+Every runtime knob in thClaws lives in a single JSON file. You can edit it directly or let thClaws write it for you when you use `/config`, `/permissions`, `/kms use`, and similar commands.
+
+<Info>
+Settings are read at startup and whenever a command triggers a reload. You do not need to restart the app after changing the file — use `/config key=val` to apply overrides immediately for the current session, or send `ReloadConfig` via the GUI's Settings panel.
+</Info>
+
+## File locations and precedence
+
+thClaws merges settings from multiple locations. Higher entries in the list win over lower ones:
+
+1. CLI flags
+2. `.thclaws/settings.json` — project-level (current working directory)
+3. `~/.config/thclaws/settings.json` — user-level
+4. `~/.claude/settings.json` — Claude Code fallback
+5. Compiled-in defaults
+
+Project settings override user settings field by field. You only need to set the fields you want to change.
+
+## Fields
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `permissions` | `string` \| `object` | `"auto"` | Permission mode: `"auto"` (run tools without asking) or `"ask"` (prompt before each tool call). Also accepts a Claude Code-style object: `{"allow": ["Read", "Bash(*)"], "deny": ["WebFetch"]}` with glob support. |
+| `allowedTools` | `string[]` | `null` | Tool names that always run without prompting, regardless of permission mode. Example: `["Read", "Glob", "Grep"]`. |
+| `disallowedTools` | `string[]` | `null` | Tool names that never run. Applied after `allowedTools`. Example: `["WebFetch", "Bash"]`. |
+| `model` | `string` | `"claude-sonnet-4-6"` | Default model name or alias. Auto-detected by prefix (`gpt-` → OpenAI, `gemini-` → Gemini, `ollama/` → Ollama, etc.). |
+| `maxTokens` | `number` | `32000` | Maximum tokens to request from the provider per turn. Auto-escalates to 64K if the model hits the cap mid-turn. |
+| `maxIterations` | `number` | `50` | Maximum tool calls per turn before the agent stops. Set to `0` for unlimited. |
+| `thinkingBudget` | `number` | `10000` | Extended thinking token budget. `0` disables extended thinking. Only applies to Anthropic models that support it; ignored for all other providers. |
+| `teamEnabled` | `boolean` | `false` | Enable Agent Teams tools (`TeamCreate`, `SpawnTeammate`, `SendMessage`, `CheckInbox`, `TeamTask*`) and the GUI Team tab. Off by default — teams spawn multiple concurrent processes and can burn tokens quickly. The `Task` sub-agent tool is always available regardless of this setting. |
+| `searchEngine` | `string` | `"auto"` | Web search provider for the `WebSearch` tool. Options: `"tavily"`, `"brave"`, `"duckduckgo"`, `"auto"` (tries each in order based on available API keys). |
+| `hooks` | `object` | `{}` | Map of lifecycle event names to shell command strings. See [Hooks](/advanced/hooks) for event names and examples. |
+| `kms.active` | `string[]` | `[]` | Names of knowledge bases attached to this project. Each active KMS has its `index.md` injected into the system prompt and its pages available via `KmsRead` / `KmsSearch`. |
+| `showRawResponse` | `boolean` | `false` | Print the assistant's raw text to stderr after each turn (dim, fenced block). Same effect as `THCLAWS_SHOW_RAW=1`. Useful when debugging model output or formatting. |
+| `windowWidth` | `number` | `1100` | GUI window width in logical pixels. |
+| `windowHeight` | `number` | `700` | GUI window height in logical pixels. |
+
+## Example settings.json
+
+The file below shows all supported fields with representative values. In practice you only need the fields you want to override.
+
+```json
+{
+  "model": "claude-sonnet-4-6",
+  "maxTokens": 32000,
+  "maxIterations": 50,
+  "thinkingBudget": 10000,
+  "permissions": "auto",
+  "allowedTools": ["Read", "Glob", "Grep", "Write", "Edit"],
+  "disallowedTools": ["WebFetch"],
+  "teamEnabled": false,
+  "searchEngine": "auto",
+  "showRawResponse": false,
+  "hooks": {
+    "pre_tool_use": "echo 'Running tool: $THCLAWS_TOOL_NAME'",
+    "session_end": "notify-send 'thClaws' 'Session done'"
+  },
+  "kms": {
+    "active": ["project-wiki", "team-runbooks"]
+  },
+  "windowWidth": 1200,
+  "windowHeight": 800
+}
+```
+
+## Using the Claude Code permissions format
+
+thClaws accepts Claude Code's `{allow, deny}` object in the `permissions` field. Glob patterns like `Bash(*)` are supported and stripped to the tool name on resolution.
+
+```json
+{
+  "permissions": {
+    "allow": ["Read", "Glob", "Grep", "Write", "Edit", "Bash(*)"],
+    "deny": ["WebFetch"]
+  }
+}
+```
+
+A non-empty `allow` list is equivalent to `"auto"` — the listed tools run without prompting. The `deny` list blocks those tools regardless of mode.
+
+## API keys
+
+<Warning>
+API keys are **never stored in `settings.json`** or any other config file. thClaws stores provider keys in the OS keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service) by default, with `.env` fallback for headless or CI environments.
+</Warning>
+
+Key lookup precedence per provider:
+
+1. Shell environment variable (e.g. `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`)
+2. OS keychain entry for the provider's short name
+3. `.env` file at the project root (loaded at startup)
+
+## Environment variable overrides
+
+These environment variables affect runtime behavior but are not stored in `settings.json`.
+
+| Variable | Effect |
+|---|---|
+| `THCLAWS_CONFIG=<path>` | Path to an alternate settings JSON file, overriding the normal `~/.config/thclaws/settings.json` lookup. |
+| `THCLAWS_DISABLE_KEYCHAIN=1` | Skip the OS keychain entirely; useful in test environments or CI where keychain prompts would block. |
+| `THCLAWS_KEYCHAIN_TRACE=1` | Print keychain lookup details to stderr for each provider resolution. Useful for debugging cross-process key visibility issues. |
+| `THCLAWS_DEVTOOLS=1` | Open the WebView developer tools panel at startup. Use this to inspect the Console when the GUI shows a blank screen. |
+| `THCLAWS_SHOW_RAW=1` | Dump the raw assistant response to stderr after every turn. The environment variable takes precedence over `showRawResponse` in `settings.json`. |
+| `THCLAWS_MCP_ALLOW_ALL=1` | Skip MCP tool approval prompts and allow all MCP tool calls automatically. Intended for trusted environments or automated testing. |
+
+## Related pages
+
+<CardGroup cols={2}>
+  <Card title="Permissions" icon="shield" href="/guides/permissions">
+    How permission modes work and how to configure tool approval flows.
+  </Card>
+  <Card title="Hooks" icon="webhook" href="/advanced/hooks">
+    Lifecycle event hooks for shell automation around agent turns.
+  </Card>
+  <Card title="Knowledge bases" icon="database" href="/guides/knowledge-bases">
+    How to create and attach KMS knowledge bases to your project.
+  </Card>
+  <Card title="Agent Teams" icon="users" href="/advanced/agent-teams">
+    Setting up multi-agent coordination with teamEnabled.
+  </Card>
+</CardGroup>

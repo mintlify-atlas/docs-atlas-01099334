@@ -1,0 +1,210 @@
+---
+title: "thClaws changelog"
+description: "Full version history for thClaws — every release since the first public open-source launch, with added features, fixes, and security notes."
+---
+
+thClaws follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html) and documents all notable changes in this log, based on the [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
+
+<AccordionGroup>
+
+  <Accordion title="v0.3.4 — 2026-04-26 · Security hardening">
+
+    Same-day hardening patch following an internal security audit of v0.3.3. No new features — all changes are defensive limits and clearer errors on the image-attachment and terminal-paste paths.
+
+    **Added**
+
+    - **Inline error feedback on image attachment.** Pasting or dropping an unsupported image type or an image larger than 10 MB now shows a short auto-clearing banner ("Image too large: 17.3 MB (max 10 MB)") instead of silently dropping the file. The same path covers `image/svg+xml` and other unsupported types ("Unsupported image type").
+
+    **Changed**
+
+    - **Read tool errors cleanly on wrong-extension image files.** Files like `screenshot.png` containing non-PNG bytes used to slip through with a guessed MIME type and get rejected by the provider with an opaque 400. They now fail at Read with a pointed error message explaining the mismatch. Real images with matching extensions are unaffected.
+
+    **Fixed (security hardening)**
+
+    - **ChatView image paste/drop:** 10 MB per-attachment cap. Images above the cap are rejected with a visible error instead of ballooning the IPC payload and freezing the UI during base64 encoding.
+    - **TerminalView clipboard paste:** 1 MB cap. Multi-MB pastes used to freeze the main thread during synchronous `atob()` + `TextDecoder`; oversized pastes are now dropped with a console warning.
+    - **Backend IPC `chat_user_message` attachment array:** `MAX_ATTACHMENTS_PER_MESSAGE = 10` and a 67 MB combined-base64 cap. Defense-in-depth against a malicious or buggy frontend bypassing the per-image cap; worst-case payload is now bounded at ~50 MB raw per message.
+    - **`TeamView.tsx` `ansiToHtml`:** documented the escape-first invariant in a JSDoc block. The function's output is consumed via `dangerouslySetInnerHTML`; preserving HTML-escape-before-tag-build ordering is what keeps it safe.
+    - **Markdown rendering threat-model comment** added at the `ReactMarkdown` call site, documenting that `msg.content` is untrusted model output and the configured plugin chain (`remark-gfm`, `rehype-highlight`) is intentionally safe — no `allowDangerousHtml`, no `rehype-raw`.
+
+    **CI / Infrastructure**
+
+    - **Workflow least-privilege.** `ci.yml` now declares an explicit top-level `permissions: contents: read, actions: read` instead of inheriting the `GITHUB_TOKEN`'s default write scope. Closes 4 CodeQL alerts.
+    - **CodeQL Rust scan** now runs: added `libdbus-1-dev` + `pkg-config` install before `cargo build`. The keychain crate's transitive `libdbus-sys` was failing pkg_config detection, breaking every prior CodeQL Rust run.
+    - **Node 24 actions runtime opt-in** via `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true` on both `release.yml` and `ci.yml`.
+
+    **Known issues (deferred)**
+
+    - Copy-button on chat bubbles doesn't warn when copying messages that may contain previously-pasted secrets. Needs a design decision; deferred to v0.3.5.
+    - IPC message types are still stringly-typed; discriminated-union refactor queued for a future pass.
+    - Transitive `glib` 0.18.5 / gtk-rs 0.18.x unmaintained warnings remain pending the upstream `wry`/`webkit2gtk` GTK4 migration.
+
+  </Accordion>
+
+  <Accordion title="v0.3.3 — 2026-04-26 · Image attachments, chat markdown, postcss fix">
+
+    Feature release rolling up image attachment across providers, chat UI polish, a community-PR lint sweep, a transitive postcss XSS patch, and a docs prerequisite correction.
+
+    **Added**
+
+    - **Image attachment across providers.** The Read tool now returns inline images for vision-capable models (PNG/JPG/GIF/WebP). Wire shaping is provider-specific:
+      - **Anthropic** — native via serde, zero extra provider code.
+      - **OpenAI** — synthetic user message with `image_url` blocks referencing the originating `tool_call_id`.
+      - **Gemini** — `inlineData` parts as siblings to `functionResponse` in the same content block.
+      - **Ollama / OpenAI Responses** — text-only flatten on wire (no pixels sent to model).
+    - **ChatView attachments.** Paste or drag-and-drop image files into the chat composer; thumbnails preview before send.
+
+    **Changed**
+
+    - **Chat rendering.** Assistant turns now render as markdown (headings, lists, code, tables) instead of raw text. Tool output collapses to compact one-line indicators by default, with errors always shown in full.
+    - **Tool result handling on history restore.** `tool_result` blocks are dropped on session reload; `tool_use` rendering is unified across streaming and reload paths.
+
+    **Fixed**
+
+    - **postcss 8.5.9 → 8.5.10** ([GHSA-qx2v-qp2m-jg93](https://github.com/advisories/GHSA-qx2v-qp2m-jg93)). Transitive frontend dep; thClaws ships pre-compiled Tailwind so runtime exposure was minimal.
+    - **Documented Rust prerequisite: 1.78 → 1.85.** The `home` crate v0.5.12 (transitive) needs edition 2024, so the effective MSRV is 1.85.
+    - **Read tool: image format sniffing from magic bytes** instead of trusting file extensions.
+    - **OpenAI batched tool messages.** Now emits batched tool messages back-to-back with a single combined image follow-up, instead of interleaving.
+    - **Sidebar.tsx unreachable branch.** Duplicate `sessions_list` `else if` removed.
+    - **Frontend lint sweep** by [@parintorns](https://github.com/parintorns) — `react-hooks/exhaustive-deps`, `react-refresh/only-export-components`, `no-empty`, type safety in IPC bridge and TeamView. `pnpm lint` is now clean.
+    - **`.gitignore`:** `.thclaws/sessions/` → `.thclaws/`. Was leaking `team/`, `settings.json`, and similar runtime files into `git status`.
+
+    **Infrastructure**
+
+    - **Workspace `Cargo.toml` at repo root** by [@bombman](https://github.com/bombman). `cargo build` now works from the repo root as the README documents; build output is at `target/release/`.
+
+  </Accordion>
+
+  <Accordion title="v0.3.2 — 2026-04-25 · Linux GUI startup fix, first-time API key fix">
+
+    Patch release fixing two GUI startup-recovery bugs surfaced in the hours after v0.3.1 shipped. Recommended for all v0.3.1 users — particularly Linux users, who cannot launch v0.3.1 at all.
+
+    **Fixed**
+
+    - **Linux GUI startup panic.** v0.3.1 panicked at startup on every Linux build with `webview build: UnsupportedWindowHandle` (reported on Ubuntu 22.04). `wry` can't construct a WebKit2GTK webview from a raw window handle the way it does on macOS and Windows — WebKit2GTK is a GTK widget that must be packed into a GTK container. Fixed by switching to `wry`'s Linux-only `build_gtk(window.default_vbox().unwrap())` behind `#[cfg(target_os = "linux")]`. The cross-platform path is preserved for macOS and Windows.
+    - **First-time API key setup required an app restart.** Pasting a provider key in Settings on a fresh install would update the sidebar, but the running agent kept holding the stale provider it was constructed with at startup. Two fixes applied:
+      - The shared-session worker no longer exits on missing-key startup; it installs a `NoopProvider` placeholder and stays alive so a later config reload can swap in a real provider.
+      - Added `ShellInput::ReloadConfig`. The `api_key_set` and `api_key_clear` IPC handlers now send it after saving, so the worker reloads `AppConfig`, rebuilds the agent's provider in place, and broadcasts the sidebar update — all without an app restart.
+
+  </Accordion>
+
+  <Accordion title="v0.3.1 — 2026-04-25 · Reasoning models, agent teams improvements, GUI polish">
+
+    Re-release of v0.3.0 — the v0.3.0 tag's release workflow failed because a missing `banner.txt` broke the frontend build. Tag re-cut against the fix.
+
+    **Fixed (v0.3.1 vs v0.3.0)**
+
+    - **`banner.txt` now ships in the repo** so `vite build` resolves `import bannerText from "../../../banner.txt?raw"` in `TerminalView.tsx`. Every platform's v0.3.0 release job failed at this step.
+    - **`cargo fmt` drift** in `crates/core` cleaned up so the CI fmt check passes.
+    - **`actions/checkout`, `actions/setup-node`, `actions/upload-artifact`, `actions/download-artifact` bumped to v5** for Node 24 support.
+
+    **Providers (since v0.2.2)**
+
+    - Reasoning-model support end-to-end: DeepSeek v4-flash/pro, DeepSeek r1, OpenAI o-series via OpenRouter. `reasoning_content` is captured into a Thinking content block and echoed back on subsequent turns.
+    - Provider-aware alias resolution: agent-def `model: sonnet` stays in the project's current provider namespace instead of surprise-switching to native Anthropic.
+    - Model catalogue v3 (provider-keyed maps, real ids, per-row provenance). `/models` reads from catalogue; `/model` auto-scans Ollama context window.
+
+    **Agent Teams (since v0.2.2)**
+
+    - Sandbox boundary anchors to `$THCLAWS_PROJECT_ROOT` (not cwd); worktree teammates can write shared artifacts at workspace root.
+    - "Project settings win" on cwd change: GUI reloads `ProjectConfig` and rebuilds the agent; worktree teammates pick up the workspace's `settings.json`.
+    - Role guards on `Bash` / `Write` / `Edit`: lead can't run `rm -rf`, `git reset --hard`, `git worktree remove`, `git push --force`, or write source files (except to resolve merge conflicts). Teammates can't `git reset --hard <other-branch>`.
+    - `EDITOR` / `GIT_EDITOR` / `VISUAL` / `GIT_SEQUENCE_EDITOR` stubbed to `true` for teammates so interactive editors don't hang.
+    - `TeamTaskCreate` gains an `owner` field; `claim_next` is role-aware.
+
+    **GUI (since v0.2.2)**
+
+    - Terminal tab: Up/Down arrow prompt history.
+    - Files tab: WYSIWYG round-trip for `.md` preview + editor; HTML preview base-URL fix.
+    - Approval modal; MCP spawn through approval sink; `ReadyGate` for deferred startup.
+    - Context warning banner + per-file size breakdown of the system prompt.
+    - Settings menu polish: accent-tinted hover + focus highlight; modal backdrop dismiss on mousedown-origin.
+    - Windows GUI fixes backported from upstream: `rfd` file picker, `native_dialog` confirm, `ospath()` path-separator helper.
+
+    **KMS**
+
+    - `/kms ingest` slash command; sidebar refreshes live on KMS changes.
+
+    **User manual**
+
+    - 17-chapter reference manual in English (`user-manual/`) and Thai (`user-manual-th/`) with shared images at `user-manual-img/`. Covers installation through agent teams.
+
+  </Accordion>
+
+  <Accordion title="v0.2.2 — 2026-04-22 · Shared session, all commands in GUI, themes, files tab">
+
+    **Added**
+
+    - **Shared in-process session backing both GUI tabs.** Terminal and Chat tabs now share one Agent + Session + history; typing in either contributes to the same conversation, and `/load` replays the transcript into both.
+    - **Every REPL slash command works from the GUI.** `/model`, `/provider`, `/permissions`, `/thinking`, `/compact`, `/doctor`, `/mcp`, `/plugin`, `/skill`, `/kms`, `/team`, and the rest all execute identically in Terminal, Chat, and CLI.
+    - **Live activation for mutations** (no restart required): `/mcp add` spawns the subprocess and registers its tools; `/skill install` refreshes the store; `/plugin install` picks up plugin-contributed skills immediately; `/kms use` / `/kms off` register and deregister tools on the fly.
+    - **Agent Teams toggle in the Settings menu** — one-click on/off for `teamEnabled` without editing `settings.json`.
+    - **Light/dark/system theme** — click the gear icon → Appearance. Covers app chrome, xterm terminal palette, CodeMirror editor, and Markdown preview; persists to `~/.config/thclaws/theme.json`.
+    - **Files-tab viewer + editor** — syntax-highlighted preview (CodeMirror 6, ~40 languages), GFM markdown preview (comrak), TipTap markdown editor, CodeMirror code editor with dirty-state tracking and Cmd/Ctrl+S save.
+
+    **Fixed**
+
+    - **Windows startup hang at the secrets-backend dialog.** Every `std::env::var("HOME")` site now goes through a cross-platform `home_dir()` helper.
+    - **Multi-line paste in Terminal tab** submits as one prompt instead of firing one `shell_input` per line.
+    - **Terminal assistant output concatenates** during streaming — previously each chunk erased the previous one.
+    - **ANSI escape codes stripped from Chat bubbles** — slash-command output no longer shows `[2m...[0m` junk.
+    - **Ctrl+C on empty line cancels the in-flight turn** (was a no-op after the shared-session refactor).
+    - **Team tab auto-shows** after `TeamCreate` — no longer gated on `teamEnabled`.
+    - **`/provider X` falls back to the first available model** if the hardcoded default isn't in the live catalogue.
+
+    **Removed**
+
+    - **`managed/*` (Anthropic Managed Agents cloud) provider.** Designed for cloud deployment, not local interactive use.
+
+    **Diagnostics**
+
+    - `THCLAWS_DEVTOOLS=1` opens the WebView devtools.
+    - Startup modal shows a diagnostic card after 3 seconds of IPC dead-air.
+
+  </Accordion>
+
+  <Accordion title="v0.2.1 — 2026-04-21 · First public open-source release">
+
+    First public open-source release of thClaws.
+
+    **Agent core**
+
+    - Native Rust agent loop — single-binary distribution for macOS, Windows, Linux.
+    - Streaming provider abstraction — token-by-token output to the UI.
+    - History compaction — automatic when context approaches the configured budget.
+    - Permission modes — `auto`, `ask`, `accept-all` with per-tool approval flow.
+    - Hooks — shell commands triggered on agent lifecycle events.
+    - Retry loop with exponential backoff.
+    - Max-iteration cap — prevents runaway tool-call loops.
+
+    **Providers**
+
+    - Anthropic Claude (extended thinking, prompt caching, Claude Code CLI bridge)
+    - OpenAI (Chat Completions and Responses API)
+    - Google Gemini (including multi-byte-safe streaming)
+    - DashScope / Qwen
+    - Ollama (local; also exposed as Ollama-Anthropic for drop-in compatibility)
+    - Agentic Press LLM gateway
+    - Multi-provider switching mid-session via `/provider` and `/model`
+
+    **Tools**
+
+    File: `Read`, `Write`, `Edit`, `Glob`, `Ls`, `Grep` · Shell: `Bash` · Web: `WebFetch`, `WebSearch` · User interaction: `AskUserQuestion`, `TodoWrite` · Planning: `EnterPlanMode`, `ExitPlanMode` · Delegation: `Task` · Knowledge: `KmsRead`, `KmsSearch` · Team coordination: `SpawnTeammate`, `SendMessage`, `CheckInbox`, `TeamStatus`, `TeamCreate`, `TeamTaskCreate`, `TeamTaskList`, `TeamTaskClaim`, `TeamTaskComplete`
+
+    **Desktop GUI**
+
+    - Native `wry` webview + `tao` windowing (not Electron).
+    - Chat panel with streaming text rendering.
+    - xterm.js terminal tab with native clipboard bridge.
+    - Files tab, Team view tab, Settings menu.
+    - Startup folder modal — pick working directory on launch.
+
+    **Skills, plugins, MCP, KMS, Agent Teams, Memory** — all shipped in this release. See the [installation guide](/installation) and [quickstart](/quickstart) to get started.
+
+  </Accordion>
+
+</AccordionGroup>
+
+---
+
+*Development prior to v0.2.0 was internal. The public history starts with v0.2.1.*

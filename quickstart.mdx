@@ -1,81 +1,164 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "Get started with thClaws"
+description: "Install thClaws, configure your first LLM provider, run a prompt in each interface mode, and learn the essential slash commands in under ten minutes."
 ---
 
-## Get started in three steps
+This guide walks you through your first thClaws session: installing the binary, choosing how your API keys are stored, configuring a provider, running a prompt in each interface mode, and trying the most useful slash commands.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Install the binary">
+    Download the pre-built binary for your platform from [thclaws.ai/downloads](https://thclaws.ai/downloads) and place it on your `PATH`. See the full [installation guide](/installation) for platform-specific steps and a build-from-source option.
 
-### Step 1: Set up your local environment
+    Verify the install:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    thclaws --version
+    ```
+  </Step>
 
-### Step 2: Deploy your changes
+  <Step title="First launch: pick a secrets backend">
+    Navigate to your project directory and launch thClaws:
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```bash
+    cd ~/projects/my-app
+    thclaws
+    ```
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    The first time you run thClaws, two setup dialogs appear in sequence:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    1. **Working directory** — thClaws roots all file operations in the directory you pick. It's pre-filled with your current directory.
+    2. **Secrets backend** — choose where your API keys are stored:
 
-### Step 3: Go live
+    | Option | Where keys are stored | Best for |
+    |---|---|---|
+    | **OS keychain** (recommended) | macOS Keychain / Windows Credential Manager / Linux Secret Service | Most users — encrypted and tied to your account |
+    | **`.env` file** | `~/.config/thclaws/.env` in plain text | Headless Linux servers that lack Secret Service |
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    Your choice is saved and used on every subsequent launch. You can change it later under **Settings → Provider API keys → Change…**.
 
-## Next steps
+    <Note>
+      The CLI and non-interactive modes skip the GUI dialogs. The CLI uses whatever directory you launched from, and reads the secrets backend from `~/.config/thclaws/secrets.json`.
+    </Note>
+  </Step>
 
-Now that you have your docs running, explore these key features:
+  <Step title="Configure a provider">
+    Inside the REPL (Terminal tab in the GUI, or `thclaws --cli`), set your provider and model with slash commands:
+
+    ```
+    /provider anthropic
+    /model claude-sonnet-4-6
+    ```
+
+    thClaws will prompt you to enter your API key the first time you use a new provider. Alternatively, use OpenRouter to access 300+ models with a single key:
+
+    ```
+    /provider openrouter
+    /model openrouter/anthropic/claude-sonnet-4-6
+    ```
+
+    To see all models available for the current provider:
+
+    ```
+    /models
+    ```
+
+    For full provider setup — including Gemini, Ollama, DashScope, and Agentic Press — see [Providers & Models](/guides/providers-and-models).
+  </Step>
+
+  <Step title="Run your first prompt">
+    thClaws has three interface modes. Try each one:
+
+    **Desktop GUI** — opens the native window with Terminal, Chat, Files, and Team tabs:
+
+    ```bash
+    thclaws
+    ```
+
+    **CLI REPL** — an interactive terminal prompt, same engine as the GUI:
+
+    ```bash
+    thclaws --cli
+    ```
+
+    **Non-interactive mode** — runs a single turn and exits. Useful for scripts and CI pipelines:
+
+    ```bash
+    thclaws -p "what does src/main.rs do?"
+    ```
+
+    You can also pipe input into the non-interactive mode:
+
+    ```bash
+    git diff | thclaws -p "summarise this diff for a commit message"
+    ```
+
+    Inside the REPL, any line you type that doesn't start with `/` or `!` is sent to the model as a prompt.
+  </Step>
+
+  <Step title="Try key slash commands">
+    The REPL understands three types of input:
+
+    | Prefix | What happens |
+    |---|---|
+    | `/command` | Runs a built-in slash command or skill |
+    | `! shell-cmd` | Runs a shell command directly — no tokens, no approval |
+    | Anything else | Sent to the model as a prompt |
+
+    Here are the most useful commands to know:
+
+    ```
+    /help                      # list all available slash commands
+    /models                    # list models for the current provider
+    /provider anthropic        # switch to a different provider
+    /model claude-sonnet-4-6   # switch to a specific model
+    ```
+
+    Shell escape — run a shell command inline without involving the agent:
+
+    ```
+    ! git status
+    ! ls src
+    ```
+
+    For the full command reference, see [Slash Commands](/reference/slash-commands).
+  </Step>
+</Steps>
+
+## Project instructions with AGENTS.md
+
+If your working directory (or any parent directory) contains an `AGENTS.md` or `CLAUDE.md` file, thClaws reads it automatically and injects its contents into every prompt as project context. thClaws walks up from your working directory to find these files, the same way git resolves `.gitignore`.
+
+Create one in your repo to give the agent standing instructions about your project:
+
+```bash
+# thClaws picks this up automatically on every launch
+touch AGENTS.md
+```
+
+## Configuration files
+
+thClaws reads settings from two locations, with project settings taking priority over user-global ones:
+
+| File | Scope |
+|---|---|
+| `.thclaws/settings.json` | Project — commit this with your repo to share with your team |
+| `~/.config/thclaws/settings.json` | User-global — your personal defaults |
+
+Every configuration knob — permission mode, thinking budget, allowed and disallowed tools, provider endpoints, and attached knowledge bases — lives in these JSON files. See [Configuration](/advanced/configuration) for the full schema.
+
+## What to explore next
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Providers & Models" icon="brain" href="/guides/providers-and-models">
+    Set up all supported providers, manage API keys, and configure model defaults.
+  </Card>
+  <Card title="Slash Commands" icon="slash" href="/reference/slash-commands">
+    Full reference for every built-in slash command.
+  </Card>
+  <Card title="Skills" icon="wand-magic-sparkles" href="/extensions/skills">
+    Install and invoke reusable expert workflows packaged as skills.
+  </Card>
+  <Card title="Agent Teams" icon="users" href="/advanced/agent-teams">
+    Run multiple agents in parallel to tackle large projects faster.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

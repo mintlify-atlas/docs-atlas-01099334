@@ -1,0 +1,237 @@
+---
+title: "Knowledge bases (KMS) for persistent context"
+description: "Build per-project and per-user markdown wikis that the agent searches with grep and reads on demand — no embeddings, no vector store required."
+---
+
+A knowledge base (KMS — Knowledge Management System) is a folder of markdown pages you curate, plus an `index.md` table of contents the agent reads on every turn. Inspired by Andrej Karpathy's LLM wiki pattern, thClaws ships with KMS built in — retrieval is grep and targeted page reads, with no embeddings or vector store required.
+
+Use a KMS for content you want the agent to look things up in: personal notes about an API, a library's quirks, architectural decisions for a project, a team playbook, or onboarding checklists. For short project-wide rules, use [AGENTS.md](/guides/sessions-and-memory#project-instructions). For personal preferences and in-flight decisions, use [memory](/guides/sessions-and-memory#memory).
+
+---
+
+## How KMS differs from memory and AGENTS.md
+
+| | Scope | Size limit | Retrieval |
+|---|---|---|---|
+| **AGENTS.md** | Full text injected every turn | Small (&lt;few KB) | None — always in prompt |
+| **Memory** | Individual facts by type | Small (index + body refs) | Frontmatter indexed; body pulled on request |
+| **KMS** | Entire wiki, lazy-loaded | Unbounded (hundreds of pages) | Grep search + targeted page reads |
+
+---
+
+## Directory layout
+
+Every KMS — regardless of scope — follows the same structure:
+
+```
+<kms_root>/
+├── index.md      table of contents; one line per page. Read by the agent every turn.
+├── log.md        append-only change log (humans and agent both write here)
+├── SCHEMA.md     optional: shape rules for pages in this KMS
+├── pages/        individual wiki pages, one per topic
+│   ├── auth-flow.md
+│   ├── api-conventions.md
+│   └── troubleshooting.md
+└── sources/      optional: raw source material (URLs, PDFs, notes)
+```
+
+`/kms new` seeds all of these files with minimal starter content so you can start writing immediately.
+
+---
+
+## Two scopes
+
+<CardGroup cols={2}>
+  <Card title="User KMS" icon="user">
+    Stored at `~/.config/thclaws/kms/<name>/`. Available in every project on this machine. Use for personal notes, API references, and anything you want to carry between projects.
+  </Card>
+  <Card title="Project KMS" icon="folder">
+    Stored at `.thclaws/kms/<name>/` inside your working directory. Lives with the repo and follows it into git if tracked. Use for architecture docs, team playbooks, and project-specific reference material.
+  </Card>
+</CardGroup>
+
+When the same KMS name exists in both scopes, the project version wins.
+
+---
+
+## Slash commands
+
+### `/kms` — list all discoverable knowledge bases
+
+```
+❯ /kms
+* notes              (user)
+  client-api         (project)
+* team-playbook      (user)
+  archived-docs      (user)
+(* = attached to this project; toggle with /kms use | /kms off)
+```
+
+A `*` marks KMS instances currently attached to the active project.
+
+### `/kms new [--project] NAME`
+
+Create a new KMS and seed starter files.
+
+```
+❯ /kms new meeting-notes
+created KMS 'meeting-notes' (user) → /Users/you/.config/thclaws/kms/meeting-notes
+
+❯ /kms new --project design-decisions
+created KMS 'design-decisions' (project) → ./.thclaws/kms/design-decisions
+```
+
+The default scope is **user**. Pass `--project` to create a project-scoped KMS instead.
+
+### `/kms use NAME`
+
+Attach a KMS to the current project. The `KmsRead` and `KmsSearch` tools are registered into the current session immediately and the `index.md` is spliced into the system prompt — no restart needed, and it works in both the CLI REPL and either GUI tab.
+
+```
+❯ /kms use notes
+KMS 'notes' attached (tools registered; available this turn)
+```
+
+### `/kms off NAME`
+
+Detach a KMS. When the last KMS detaches, the `KmsRead` and `KmsSearch` tools are dropped from the registry so the model stops seeing them as options.
+
+```
+❯ /kms off archived-docs
+KMS 'archived-docs' detached (system prompt updated)
+```
+
+### `/kms show NAME`
+
+Print the KMS's `index.md` to inspect its contents.
+
+```
+❯ /kms show notes
+# notes
+- [auth-flow](pages/auth-flow.md) — JWT refresh pattern we use
+- [api-conventions](pages/api-conventions.md) — REST style guide
+```
+
+### `/kms ingest NAME FILE [--alias ALIAS] [--force]`
+
+Ingest a file into a KMS as a new page. thClaws reads the file, writes it to `pages/`, updates `index.md`, and appends to `log.md` — the same three operations as manual ingestion. The sidebar refreshes live.
+
+```
+❯ /kms ingest notes ./docs/oauth-guide.md
+ingested oauth-guide into KMS 'notes'
+```
+
+Pass `--alias` to use a different page name than the filename. Pass `--force` to overwrite an existing page.
+
+---
+
+## Sidebar (GUI)
+
+The sidebar's **Knowledge** section lists every discoverable KMS with a checkbox per entry. Tick a checkbox to attach that KMS; untick to detach — the same toggle as `/kms use` and `/kms off`. The `+` button prompts for a name and scope (OK = user, Cancel = project) then creates and seeds the new KMS.
+
+---
+
+## Tools the agent uses
+
+### `KmsRead(kms, page)`
+
+Reads `<kms_root>/pages/<page>.md`. The `.md` extension is added if missing. Path traversal is rejected — `..`, absolute paths, and anything outside `pages/` are blocked before the tool runs.
+
+```
+[assistant] I'll check the auth-flow page first…
+[tool: KmsRead(kms: "notes", page: "auth-flow")]
+[result] (page content)
+```
+
+### `KmsSearch(kms, pattern)`
+
+Grep-style scan across `<kms_root>/pages/*.md`. Returns matching lines as `page:line:text`.
+
+```
+[assistant] Let me search for "bearer" across my notes…
+[tool: KmsSearch(kms: "notes", pattern: "bearer")]
+[result]
+auth-flow:12:Bearer tokens expire after 15 minutes
+api-conventions:34:Always include "Authorization: Bearer <token>"
+```
+
+---
+
+## Attaching multiple KMS to one project
+
+A project's active KMS list lives in `.thclaws/settings.json`:
+
+```json
+{
+  "kms": {
+    "active": ["notes", "client-api", "team-playbook"]
+  }
+}
+```
+
+Every attached KMS has its `index.md` concatenated into the system prompt under a `## KMS: <name>` heading with pointers to the `KmsRead` and `KmsSearch` tools. The agent sees all of them at once and decides which pages to read based on relevance.
+
+---
+
+## Ingest workflow
+
+You do not need a special command to add content to a KMS. The agent writes markdown pages the same way it writes any other file. A typical ingest session looks like:
+
+<Steps>
+  <Step title="Ask the agent to ingest a source">
+    ```
+    ❯ I just read https://example.com/oauth-guide. Ingest the key points into 'notes'.
+    ```
+  </Step>
+  <Step title="The agent fetches and writes">
+    ```
+    [tool: WebFetch(url: "https://example.com/oauth-guide")]
+    [tool: Write(path: "~/.config/thclaws/kms/notes/pages/oauth-client-credentials.md", ...)]
+    [tool: Edit(path: "~/.config/thclaws/kms/notes/index.md", ...)]
+    [tool: Edit(path: "~/.config/thclaws/kms/notes/log.md", ...)]
+    Wrote pages/oauth-client-credentials.md, added entry to index.md, appended to log.md.
+    ```
+  </Step>
+</Steps>
+
+The three core operations are:
+
+1. **Ingest** — read a source, extract distinct facts, write a page, update `index.md`, append to `log.md`.
+2. **Query** — answer a question from the wiki. The agent does this naturally when the KMS is attached.
+3. **Lint** — periodically read all pages and suggest merges, splits, or orphan fixes.
+
+Run all three via natural language; no special slash commands are needed.
+
+---
+
+## Scaling limits and future direction
+
+thClaws v0.2.x is intentionally embedding-free:
+
+- Grep is fast enough up to roughly 200 pages.
+- The `index.md`-first pattern means the agent usually finds relevant pages without a full search.
+- Pages are plain markdown — you can browse them in any editor without special tooling.
+
+<Info>
+  When a KMS grows past ~200 pages or contains non-English content that grep may not cross-match cleanly, hybrid RAG (hosted OpenAI embeddings) is planned for a future release. The client API — `/kms`, `KmsRead`, `KmsSearch` — will stay the same.
+</Info>
+
+---
+
+## Troubleshooting
+
+<Accordion title="KMS not visible in sidebar">
+  The folder must have a valid `index.md` and must live in `~/.config/thclaws/kms/` (user scope) or `.thclaws/kms/` (project scope). Create an `index.md` manually if you built the KMS by hand.
+</Accordion>
+
+<Accordion title="Changes not reflected in agent responses">
+  The `index.md` is read at the start of each turn. A running turn uses the snapshot taken before it began. Start a new turn to pick up changes.
+</Accordion>
+
+<Accordion title='"no KMS named X" error from a tool call'>
+  The name is case-sensitive and must match the directory name exactly. Check with `/kms list`.
+</Accordion>
+
+<Accordion title="Sidebar checkboxes disagree with reality">
+  `.thclaws/settings.json` is the source of truth for which KMS instances are active. Edit the `kms.active` array by hand if the sidebar and the actual state diverge.
+</Accordion>

@@ -1,0 +1,101 @@
+{
+  "projectType": "saas",
+  "projectName": "thClaws",
+  "projectDescription": "A native-Rust AI agent workspace that runs locally on your machine, supporting multi-provider LLMs, agent orchestration, knowledge bases, skills, and MCP servers — sovereign by design.",
+  "theme": "aspen",
+  "primaryColor": "#a8a8a8",
+  "lightColor": "#414141",
+  "darkColor": "#d2d2d2",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Using thClaws",
+            "pages": [
+              "guides/interface-and-modes",
+              "guides/providers-and-models",
+              "guides/sessions-and-memory",
+              "guides/knowledge-bases",
+              "guides/permissions"
+            ]
+          },
+          {
+            "group": "Tools & Extensions",
+            "pages": [
+              "extensions/built-in-tools",
+              "extensions/skills",
+              "extensions/mcp-servers",
+              "extensions/plugins"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/hooks",
+              "advanced/subagents",
+              "advanced/agent-teams",
+              "advanced/configuration"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/slash-commands",
+              "reference/settings-schema",
+              "reference/changelog",
+              "reference/contributing"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-provider LLM support (Anthropic, OpenAI, Gemini, Ollama, OpenRouter, DashScope, Agentic Press)",
+    "Three interfaces in one binary: Desktop GUI, CLI REPL, and non-interactive mode",
+    "Skills system for reusable expert workflows (SKILL.md format)",
+    "Model Context Protocol (MCP) server integration with OAuth 2.1 + PKCE",
+    "Plugin system bundling skills, commands, agents, and MCP servers",
+    "Knowledge bases (KMS) with grep-based retrieval, no embeddings required",
+    "Agent Teams with tmux-backed parallel orchestration and worktree isolation",
+    "Persistent memory store classified as user/feedback/project/reference",
+    "OS keychain integration for secure API key storage",
+    "Filesystem sandbox and permission system for safe tool execution",
+    "AGENTS.md / CLAUDE.md project instruction standard compatibility",
+    "Hooks system for lifecycle event automation",
+    "Offline-capable with local Ollama models"
+  ],
+  "publicApiSurface": [
+    "thclaws (GUI binary)",
+    "thclaws --cli (interactive REPL)",
+    "thclaws -p \"prompt\" (non-interactive one-shot)",
+    "thclaws --resume SESSION_ID (resume session)",
+    "thclaws --team-agent NAME (spawn teammate)",
+    "/model, /provider, /models, /providers (model/provider switching)",
+    "/skill install, /skills, /skill show (skill management)",
+    "/mcp add, /mcp remove, /mcp (MCP server management)",
+    "/plugin install, /plugin remove, /plugin enable, /plugin disable (plugin management)",
+    "/kms, /kms new, /kms use, /kms off, /kms show (knowledge base management)",
+    "/memory, /memory read (memory management)",
+    "/permissions, /thinking, /compact, /config, /usage, /doctor (agent controls)",
+    "/save, /load, /sessions, /rename, /clear, /history (session management)",
+    "AGENTS.md / CLAUDE.md (project instructions standard)",
+    "SKILL.md with YAML frontmatter (skill authoring format)",
+    ".thclaws/settings.json (project configuration)",
+    "~/.config/thclaws/settings.json (user configuration)",
+    ".mcp.json / .thclaws/mcp.json (MCP server configuration)",
+    ".thclaws-plugin/plugin.json (plugin manifest)",
+    "Built-in tools: Read, Write, Edit, Glob, Ls, Grep, Bash, WebFetch, WebSearch, Task, KmsRead, KmsSearch, TodoWrite",
+    "Team tools: TeamCreate, SpawnTeammate, SendMessage, CheckInbox, TeamStatus, TeamTaskCreate, TeamTaskList, TeamTaskClaim, TeamTaskComplete, TeamMerge"
+  ]
+}

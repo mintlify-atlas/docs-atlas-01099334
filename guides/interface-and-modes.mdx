@@ -1,0 +1,189 @@
+---
+title: "Desktop GUI, CLI REPL, and non-interactive mode"
+description: "thClaws offers three interfaces — a native desktop GUI, an interactive CLI REPL, and a non-interactive mode — each suited to different workflows."
+---
+
+thClaws exposes the same Rust agent core through three distinct interfaces. You choose based on where you are working: a local desktop session, an SSH connection to a headless server, or an automated pipeline. All three share the same session format, slash commands, and tool registry — switching between them never locks you out of any feature.
+
+## Desktop GUI
+
+```bash
+thclaws
+```
+
+Launching `thclaws` with no arguments opens a native desktop window built on a wry webview wrapping a React frontend. The window has four regions:
+
+- **Tab bar** (top) — Terminal, Chat, Files, and Team tabs. The window title shows the current project name.
+- **Sidebar** (left) — four collapsible sections: Provider, Sessions, Knowledge, and MCP Servers.
+- **Active tab content** (right) — the live view for whichever tab is selected.
+- **Status bar** (bottom) — the current working directory on the left, a gear icon for Settings on the right.
+
+### Sidebar sections
+
+<CardGroup cols={2}>
+  <Card title="Provider" icon="cpu">
+    Shows the active provider and model. A green dot means the provider has credentials; a red dot with strikethrough text means no API key is set. Click to open the API keys modal.
+  </Card>
+  <Card title="Sessions" icon="clock-rotate-left">
+    Lists the last 10 saved sessions. Click a row to load it, hover and click the pencil to rename it inline, and click `+` to start a fresh session.
+  </Card>
+  <Card title="Knowledge" icon="book">
+    Every discoverable knowledge base with a checkbox to attach or detach it. Click `+` to create a new KMS. See [Knowledge bases](/guides/knowledge-bases) for details.
+  </Card>
+  <Card title="MCP Servers" icon="plug">
+    Lists active MCP servers and their tool counts. Configure servers with `/mcp add`; this section is read-only.
+  </Card>
+</CardGroup>
+
+### Tabs
+
+<Tabs>
+  <Tab title="Terminal">
+    An embedded xterm.js terminal running the same CLI REPL you get from `thclaws --cli`. Keystrokes go through a PTY bridge; output streams back via base64-encoded frames.
+
+    Key behaviors:
+    - **Copy/paste** — `Cmd+C` / `Cmd+V` on macOS, `Ctrl+Shift+C` / `Ctrl+Shift+V` on Linux/Windows (routed through a native arboard IPC bridge).
+    - **Ctrl+C** — clears the current line if it is non-empty; sends SIGINT if the line is empty.
+    - **Ctrl+L** — clears the screen.
+  </Tab>
+  <Tab title="Chat">
+    A streaming chat panel that shares history with the Terminal tab. Messages render as Markdown; tool calls appear as collapsible `[tool: Name]` blocks; token usage appears after each assistant response. Use this tab when you prefer a conversational UI and the Terminal tab when you want raw output and slash commands.
+  </Tab>
+  <Tab title="Files">
+    A filesystem browser rooted at the working directory. Click a file to preview it — Markdown and HTML render in a sandboxed iframe, code files open in CodeMirror 6 with syntax highlighting, images and PDFs preview inline. Click the pencil icon to switch to edit mode. Markdown opens in a TipTap WYSIWYG editor; code files open in CodeMirror. Save with `Cmd/Ctrl+S`.
+  </Tab>
+  <Tab title="Team">
+    Shows teammate agent panes when an Agent Team is running. When no team exists it displays an empty-state message. See [Agent teams](/advanced/agent-teams) for how to create one.
+  </Tab>
+</Tabs>
+
+### Settings gear
+
+Click the gear `⚙` icon in the status bar to open the settings menu:
+
+| Item | Action |
+|---|---|
+| **Global instructions** | Opens a TipTap editor on `~/.config/thclaws/AGENTS.md` |
+| **Folder instructions** | Opens a TipTap editor on `./AGENTS.md` in the working directory |
+| **Provider API keys** | Opens the API key management modal |
+| **Appearance** | Switches between Light, Dark, and System theme |
+
+### First-launch setup
+
+<Steps>
+  <Step title="Pick a working directory">
+    On every launch a modal asks where thClaws should root itself. It pre-fills your current directory and lists the last three directories you used. Type a path, pick from the recent list, or click **Browse…** to open a native OS folder picker. Click **Start** to confirm.
+  </Step>
+  <Step title="Choose a secrets backend (first launch only)">
+    Right after the directory pick, a one-time dialog asks how API keys should be stored. Choose **OS keychain** (macOS Keychain / Windows Credential Manager / Linux Secret Service — encrypted at rest) or **`.env` file** (`~/.config/thclaws/.env` — plain text, works on headless Linux). Your choice is saved to `~/.config/thclaws/secrets.json`. You can change it later via Settings → Provider API keys → "Change…".
+  </Step>
+</Steps>
+
+---
+
+## CLI REPL
+
+```bash
+thclaws --cli
+```
+
+The interactive REPL runs in any terminal and is the best choice for SSH sessions, headless servers, and situations where you want to avoid webview initialization overhead. Every feature documented in this manual is available from the REPL — the GUI is a wrapper, not a superset.
+
+Inside the REPL, what you type falls into three categories:
+
+| Prefix | Behavior |
+|---|---|
+| `/<name> [args]` | Slash command — built-in, skill, or legacy prompt template |
+| `! <shell cmd>` | Shell escape — runs directly in your terminal, bypassing the agent (no tokens, no approval prompt) |
+| Anything else | Sent to the model as a user prompt |
+
+The shell escape `!` prefix is useful for quick sanity checks without leaving the session:
+
+```
+❯ ! git status
+On branch main
+nothing to commit, working tree clean
+❯ ! ls src
+main.rs  lib.rs  config.rs
+❯ now add a new module `auth.rs` based on config.rs
+[tool: Read: src/config.rs] ✓
+...
+```
+
+The same `!` prefix works in the Terminal tab of the desktop GUI.
+
+---
+
+## Non-interactive mode
+
+```bash
+thclaws -p "What does src/main.rs do?"
+thclaws --print "What does src/main.rs do?"
+```
+
+Non-interactive mode runs a single prompt, streams the response, and exits. It is designed for CI pipelines, git hooks, and shell pipelines where you want model output without a persistent session:
+
+```bash
+git diff | thclaws -p "summarise this diff for a commit message"
+```
+
+<Warning>
+  Non-interactive mode still uses whatever permission mode is configured. Pass `--accept-all` explicitly if the prompt involves tool calls that need approval, or configure `--permission-mode auto` for the run.
+</Warning>
+
+---
+
+## CLI flags reference
+
+```
+    --cli                    Run the CLI REPL instead of the GUI
+-p, --print                  Non-interactive: run prompt and exit (implies --cli)
+-m, --model MODEL            Override the model for this run (e.g. claude-sonnet-4-6)
+    --resume ID              Resume a saved session ("last" resumes the most recent)
+    --accept-all             Auto-approve every tool call (alias for --permission-mode auto)
+    --permission-mode MODE   ask (default) or auto
+    --allowed-tools LIST     Comma-separated tool allowlist for this run
+    --disallowed-tools LIST  Comma-separated tool denylist for this run
+    --verbose                Print extra diagnostic output
+    --max-iterations N       Max agent loop iterations per turn (0 = unlimited, default 50)
+    --system-prompt TEXT     Override the system prompt entirely
+```
+
+<Tip>
+  Flags override project and user `settings.json` for the duration of that process only. They do not persist to disk.
+</Tip>
+
+---
+
+## Keyboard shortcuts
+
+These shortcuts work anywhere in the app:
+
+| Shortcut | Action |
+|---|---|
+| `Cmd/Ctrl+C` | Copy selection |
+| `Cmd/Ctrl+V` | Paste from clipboard |
+| `Cmd/Ctrl+Z` | Undo (in text inputs) |
+| `Cmd+Q` (macOS) | Quit |
+
+Inside the Terminal tab:
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+C` | Clear line if non-empty, else SIGINT |
+| `Ctrl+L` | Clear screen |
+| `Ctrl+U` | Kill line |
+
+---
+
+## Changing the working directory mid-session
+
+Open Settings → "Change working directory" to pick a new folder without restarting. thClaws will:
+
+1. Change the process directory to the new folder.
+2. Re-initialize the filesystem sandbox to match the new root.
+3. Load `ProjectConfig` from the new project's `.thclaws/settings.json` — if the model differs, the provider is swapped and a fresh session is minted.
+4. Rebuild the system prompt with the new working directory embedded.
+5. Print `[cwd] /new/path → model: X (was: Y)` in Terminal and Chat so the swap is visible.
+
+The new project's `settings.json` wins over every other config layer the moment the directory changes.

@@ -1,0 +1,228 @@
+---
+title: "Skills: reusable expert workflows"
+description: "Package multi-step expert workflows as installable skills — a SKILL.md plus optional scripts that the agent follows without rewriting from scratch."
+---
+
+A skill is a reusable workflow packaged as a directory containing a `SKILL.md` file and an optional `scripts/` subdirectory. The `SKILL.md` holds YAML frontmatter (name, description, whenToUse) plus Markdown instructions that the model follows step by step. The `scripts/` directory contains shell, Python, or Node scripts that the SKILL.md references; the agent calls them via the `Bash` tool rather than rewriting them from scratch.
+
+Skills turn "please deploy using our 6-step ritual" into a single, repeatable tool call. You write the procedure once; the agent follows it every time.
+
+## Discovery
+
+thClaws scans for skills at startup in this order:
+
+1. `.thclaws/skills/` — project-scoped
+2. `~/.config/thclaws/skills/` — user-global
+3. `~/.claude/skills/` — Claude Code compatibility
+4. Plugin-contributed directories (see [Plugins](/extensions/plugins))
+
+Later entries can be shadowed by earlier ones with the same name. Run `/skills` to see everything loaded, or `/skill show <name>` to print a skill's full `SKILL.md` and resolved path.
+
+## Installing a skill
+
+<Steps>
+  <Step title="Install from a git repository">
+    ```bash
+    /skill install https://github.com/anthropics/skills.git
+    ```
+
+    ```
+    cloned https://github.com/anthropics/skills.git → .thclaws/skills/skills
+    bundle detected; installed 20 skill(s): canvas-design, docx, pdf, ...
+    ```
+
+    thClaws auto-detects skill bundles — repos that contain many skills under subdirectories — and promotes each sub-skill to a sibling directory.
+  </Step>
+
+  <Step title="Install from a .zip URL">
+    ```bash
+    /skill install https://agentic-press.com/api/skills/deploy-v1.zip
+    ```
+
+    ```
+    downloaded https://agentic-press.com/...zip (4210 bytes) → extracted
+    installed skill 'deploy-v1' (single)
+    ```
+
+    Zip installs enforce a **64 MB size cap**, guard against zip-slip attacks (malicious archive paths are rejected), preserve Unix exec bits so shipped scripts stay runnable, and auto-unwrap a single top-level wrapper directory.
+  </Step>
+
+  <Step title="Choose a scope">
+    By default, `/skill install` installs into the project's `.thclaws/skills/`. Add `--user` to install into `~/.config/thclaws/skills/` instead — available across all your projects.
+
+    ```bash
+    /skill install --user https://example.com/my-skill.zip
+    ```
+  </Step>
+
+  <Step title="Override the derived name">
+    If you want a different directory name than the one inferred from the archive or repo, pass it as a second argument:
+
+    ```bash
+    /skill install https://example.com/deploy.zip ourdeploy
+    ```
+  </Step>
+</Steps>
+
+## Invoking a skill
+
+There are three equivalent ways to run a skill:
+
+<Tabs>
+  <Tab title="Auto (model decides)">
+    The skill's `whenToUse` field is injected into the system prompt. When the user's request matches the trigger, the model calls the skill on its own:
+
+    ```
+    ❯ make me a PDF from this data
+
+    Using the `pdf` skill to generate a PDF...
+    [tool: Skill: pdf] ✓
+    [tool: Bash: .../scripts/pdf_from_data.py] ✓
+    ```
+  </Tab>
+  <Tab title="Slash shortcut">
+    Every installed skill gets a `/skillname` alias that's rewritten into a `Skill(name: "…")` call:
+
+    ```
+    ❯ /pdf from the report markdown, 10pt font
+    (/pdf → Skill(name: "pdf"))
+    ```
+
+    Any text after the skill name is passed as the user's prompt for that skill turn.
+  </Tab>
+  <Tab title="Explicit prompt">
+    You can always name the skill explicitly in your message:
+
+    ```
+    ❯ Use the pdf skill to export the summary table, 10pt, landscape
+    ```
+
+    The model recognises the explicit reference and calls `Skill(name: "pdf")`.
+  </Tab>
+</Tabs>
+
+## SKILL.md anatomy
+
+The `SKILL.md` file drives everything. Here is a complete example:
+
+<CodeGroup>
+
+```markdown SKILL.md (script-driven)
+---
+name: deploy-to-staging
+description: Deploy the current branch to staging and run smoke tests
+whenToUse: When the user asks to deploy or ship to staging
+---
+
+1. Ensure the working tree is clean (`git status`). Abort if dirty.
+2. Run `{skill_dir}/scripts/build.sh` to build the production bundle.
+3. Upload `dist/` via `{skill_dir}/scripts/push-to-staging.sh`.
+4. Run `{skill_dir}/scripts/smoke-test.sh` — it should exit 0.
+5. Report the staging URL to the user.
+
+If any step fails, abort and report the failing step.
+```
+
+```markdown SKILL.md (prompt-only)
+---
+name: hello
+description: Say hi in all caps
+whenToUse: User asks to say hi loudly
+---
+
+Reply with exactly "HELLO!" and nothing else.
+```
+
+</CodeGroup>
+
+### Frontmatter fields
+
+| Field | Required | Purpose |
+|-------|----------|---------|
+| `name` | yes | Unique skill ID — must match the directory name |
+| `description` | recommended | One-liner shown in `/skills` output |
+| `whenToUse` | recommended | Trigger hint the model uses to decide on auto-invocation |
+
+### `{skill_dir}` substitution
+
+Any occurrence of `{skill_dir}` in the body is replaced with the absolute path to the skill's directory at load time. This means script paths always resolve correctly regardless of where the user launched thClaws.
+
+## Writing your own skill
+
+### Prompt-only skill
+
+The simplest possible skill needs nothing but a `SKILL.md`:
+
+```
+.thclaws/skills/hello/
+  SKILL.md
+```
+
+```markdown
+---
+name: hello
+description: Say hi in all caps
+whenToUse: User asks to say hi loudly
+---
+
+Reply with exactly "HELLO!" and nothing else.
+```
+
+### Script-driven skill
+
+When your workflow requires external scripts, add a `scripts/` directory alongside `SKILL.md`:
+
+<CodeGroup>
+
+```
+.thclaws/skills/greet/
+  SKILL.md
+  scripts/
+    greet.sh
+```
+
+```markdown SKILL.md
+---
+name: greet
+description: Run the greeting script with the user's name
+whenToUse: User asks to greet someone
+---
+
+Run `bash {skill_dir}/scripts/greet.sh <name>` where <name> is the
+person to greet.
+```
+
+```bash scripts/greet.sh
+#!/bin/sh
+echo "Hello, $1! Glad to see you."
+```
+
+</CodeGroup>
+
+Make the script executable before committing:
+
+```bash
+chmod +x .thclaws/skills/greet/scripts/greet.sh
+```
+
+The `Bash` tool will run it directly via the absolute path substituted for `{skill_dir}`.
+
+## Runtime refresh
+
+After `/skill install`, thClaws immediately re-discovers skills, refreshes the `SkillTool`'s live store, registers the `/<skill-name>` slash shortcut, and rebuilds the system prompt so the new skill appears in the `# Available skills` section — no restart required. This works in the CLI REPL and in both GUI tabs.
+
+## Writing for different models
+
+Smaller local models (Gemma via Ollama, 7–12B Qwen variants) follow explicit, imperative instructions more reliably than loose prose. When authoring skills for broad model compatibility:
+
+<Accordion title="Style guide for broad compatibility">
+
+- Say **"run X"** instead of **"consider running X"**.
+- Keep steps **numbered** — avoid nested bullets where possible (some tokenizers mangle them).
+- Put **failure handling at the end**, not scattered through each step.
+- Name the **exact command** to run, including flags.
+- Avoid pronouns and passive voice — assume the model has no context beyond this file.
+
+Skills that work well on Claude Sonnet are not guaranteed to work on `ollama/gemma3:12b`. Test on your target model if you plan to share a skill broadly.
+
+</Accordion>

@@ -1,0 +1,210 @@
+---
+title: "Providers, models, and API keys in thClaws"
+description: "Configure thClaws to talk to any of ten LLM providers, switch models on the fly, and manage API keys securely across multiple storage backends."
+---
+
+thClaws talks to ten providers and auto-detects which one to use from the model name you specify. You can switch providers and models at any time without restarting, and your API keys are stored separately from your project configuration so they never appear in version control.
+
+## Provider overview
+
+| Provider | Model prefix | Auth env var | Notes |
+|---|---|---|---|
+| Agentic Press | `ap/*` | `AGENTIC_PRESS_LLM_API_KEY` | OpenAI-compatible gateway; multiple backends under one key |
+| Anthropic | `claude-*` | `ANTHROPIC_API_KEY` | Extended thinking, prompt caching on system prompt and tools |
+| Anthropic Agent SDK | `agent/*` | — (uses Claude Code auth) | Drives the `claude` CLI under your Claude Pro/Max subscription. thClaws's tool registry does not cross the subprocess boundary — only Claude Code's built-in tools are available. KMS, MCP, and Agent Teams tools are unreachable from this provider. |
+| OpenAI | `gpt-*`, `o1-*`, `o3*`, `o4-*` | `OPENAI_API_KEY` | Chat Completions API; automatic prompt caching |
+| OpenAI Responses | `codex/*` | `OPENAI_API_KEY` | Responses API — newer agentic-native request shape |
+| OpenRouter | `openrouter/*` | `OPENROUTER_API_KEY` | Unified gateway to 300+ models across every major LLM vendor |
+| Gemini | `gemini-*`, `gemma-*` | `GEMINI_API_KEY` | Gemma served via Google AI Studio |
+| Ollama | `ollama/*` | — (local, no auth) | NDJSON streaming; runs models on your machine |
+| Ollama Anthropic | `oa/*` | — (local, v0.14+) | Ollama's Anthropic-compatible `/v1/messages` endpoint |
+| DashScope | `qwen-*`, `qwq-*` | `DASHSCOPE_API_KEY` | Alibaba Qwen series; automatic caching |
+
+The default model on first run is `claude-sonnet-4-6`. Change it with `--model` on the command line or persist the choice in `.thclaws/settings.json`.
+
+---
+
+## Switching providers and models
+
+### `/provider`
+
+```
+❯ /providers
+    agentic-press → ap/gemma4-12b
+  * anthropic     → claude-sonnet-4-6
+    openrouter    → openrouter/anthropic/claude-sonnet-4-6
+    ...
+
+❯ /provider openai
+provider → openai (model: gpt-4o, saved to .thclaws/settings.json; new session sess-…)
+
+❯ /provider
+current provider: openai (model: gpt-4o)
+```
+
+Switching providers always forks a fresh session — the previous conversation is saved, and a new one starts with the new provider. See [Sessions and memory](/guides/sessions-and-memory) for how session forks work.
+
+### `/model`
+
+`/model` accepts a full model ID or a short alias:
+
+| Alias | Resolves to |
+|---|---|
+| `sonnet` | `claude-sonnet-4-6` |
+| `opus` | `claude-opus-4-6` |
+| `haiku` | `claude-haiku-4-5` |
+| `flash` | `gemini-2.0-flash` |
+
+```
+❯ /model sonnet
+(alias 'sonnet' → 'claude-sonnet-4-6')
+model → claude-sonnet-4-6 (saved to .thclaws/settings.json; new session sess-…)
+
+❯ /models
+  claude-haiku-4-5
+  claude-opus-4-6
+  claude-sonnet-4-6
+  ...
+```
+
+`/model` validates the name against `list_models` before committing. A typo leaves the current model in place and prints `unknown model '…' — try /models`. Use `/models` to list the full catalogue for the current provider; for Ollama and Agentic Press, IDs come back prefixed (e.g. `ollama/llama3.2`, `ap/gemma4-26b`) so you can paste them straight into `/model`.
+
+---
+
+## API key hierarchy
+
+Keys are **never stored in `settings.json`**. thClaws checks four locations in order; the highest-priority match wins:
+
+| Priority | Location | Scope |
+|---|---|---|
+| 1 — highest | Shell export (`~/.zshrc`, CI env, etc.) | Every process in that shell |
+| 2 | OS keychain (macOS Keychain / Windows Credential Manager / Linux Secret Service) | Every thClaws session on this machine |
+| 3 | User `.env` at `~/.config/thclaws/.env` | Every thClaws session |
+| 4 — lowest | Project `.env` at `./.env` in the working directory | This project only |
+
+Use the **Settings modal** to save keys to the OS keychain — it is the most secure option on a workstation. Fall back to `.env` files only in environments that lack a keychain, such as CI runners or minimal Docker images.
+
+### Secrets backend chooser
+
+The first time you launch thClaws (right after picking a working directory), a one-time dialog asks how API keys should be stored. This runs before thClaws touches the OS keychain at all — pick `.env` and no keychain prompt ever fires.
+
+<CardGroup cols={2}>
+  <Card title="OS keychain (recommended)" icon="lock">
+    Encrypted at rest and tied to your user account. The first time thClaws reads a key you see a one-time OS access prompt; click "Always Allow" and subsequent launches are silent. All provider keys share a single keychain item so you see only one prompt per binary build.
+  </Card>
+  <Card title=".env file" icon="file-lines">
+    Plain text at `~/.config/thclaws/.env`. No keychain prompts; works on headless Linux boxes that lack Secret Service. Anyone with read access to your home directory can read the file, so treat it like any other secret.
+  </Card>
+</CardGroup>
+
+Your choice is saved to `~/.config/thclaws/secrets.json`. To change it later, go to Settings → Provider API keys → "Change…".
+
+---
+
+## Settings modal (GUI)
+
+Click the gear icon in the status bar, then select **Provider API keys**. Each provider card shows:
+
+- **API Key field** — pre-filled with masked asterisks sized to the stored key length. Typing replaces the sentinel; the Save button enables when you have entered a real value.
+- **Base URL field** (Ollama only) — pre-filled with the current configured value or the default. Stored in `~/.config/thclaws/endpoints.json`.
+
+Use the trash icon on a card to clear a key; the keychain entry is deleted and the env var is unset for the running session.
+
+When you save a key, thClaws checks whether the currently configured provider has credentials. If it does not, it auto-switches to the provider you just added — the sidebar dot flips green and the next turn works immediately.
+
+---
+
+## Using Ollama locally
+
+<Steps>
+  <Step title="Install Ollama">
+    ```bash
+    brew install ollama   # macOS
+    # or see ollama.com for Linux/Windows instructions
+    ```
+  </Step>
+  <Step title="Pull a model">
+    ```bash
+    ollama pull llama3.2
+    ```
+  </Step>
+  <Step title="Tell thClaws to use it">
+    ```
+    ❯ /model ollama/llama3.2
+    ```
+    No API key required. For a remote Ollama server, set `OLLAMA_BASE_URL` in the Settings modal or as an environment variable.
+  </Step>
+</Steps>
+
+---
+
+## Using OpenRouter (300+ models, one key)
+
+OpenRouter is a unified gateway to Anthropic, OpenAI, Google, Meta, Mistral, xAI, DeepSeek, Alibaba, and more — one API key for all of them.
+
+<Steps>
+  <Step title="Get a key">
+    Sign up at openrouter.ai and generate an API key.
+  </Step>
+  <Step title="Add the key to thClaws">
+    Settings → Provider API keys → OpenRouter, or set `OPENROUTER_API_KEY` in your environment.
+  </Step>
+  <Step title="Pick a model">
+    ```
+    ❯ /model openrouter/anthropic/claude-sonnet-4-6
+    ```
+    Run `/models` to see the full list. Model IDs follow the `openrouter/<vendor>/<model>` shape — copy them from the `/models` output or from the OpenRouter dashboard.
+  </Step>
+</Steps>
+
+<Note>
+  OpenRouter adds a small markup on top of each vendor's cost. For high-volume production use, connect directly to the source provider.
+</Note>
+
+---
+
+## Reasoning / "thinking" models
+
+Some models emit a `reasoning_content` field alongside their normal response, and the API requires that field to be sent back on every subsequent turn — otherwise the request fails with HTTP 400. thClaws handles this transparently: it captures reasoning into a hidden `Thinking` content block on the assistant message, and echoes it back only for providers that require it.
+
+| Family | Example model ID | Provider |
+|---|---|---|
+| DeepSeek v4 | `deepseek/deepseek-v4-flash`, `deepseek/deepseek-v4-pro` | OpenRouter |
+| DeepSeek r1 | `deepseek/deepseek-r1` | OpenRouter, native |
+| OpenAI o-series | `openai/o1-mini`, `openai/o3`, `openai/o4-*` | OpenRouter |
+
+For models outside these families (such as `gpt-4o` or `claude-sonnet-4-6`), the `Thinking` block is dropped during serialization — no extra input tokens, no risk of the provider rejecting an unknown field. If you switch from a thinking model to a non-thinking model mid-session, prior reasoning blocks stay in your session JSONL but are not sent on the wire.
+
+---
+
+## Diagnostic environment variables
+
+| Variable | Effect |
+|---|---|
+| `THCLAWS_DISABLE_KEYCHAIN=1` | Skip the keychain entirely. Useful for tests and diagnosing flakiness. |
+| `THCLAWS_KEYCHAIN_TRACE=1` | Print diagnostic lines on every keychain call, showing process ID and the "already loaded" flag. |
+| `THCLAWS_KEYCHAIN_LOADED=1` | Set automatically by the GUI after the first keychain read so the spawned PTY child skips its own lookup. You should not need to set this manually. |
+
+---
+
+## `.env` file reference
+
+When the keychain is not available, configure keys in `~/.config/thclaws/.env`:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...
+OPENAI_API_KEY=sk-...
+OPENROUTER_API_KEY=sk-or-v1-...
+GEMINI_API_KEY=AI...
+AGENTIC_PRESS_LLM_API_KEY=llm_v1_...
+DASHSCOPE_API_KEY=sk-...
+OLLAMA_BASE_URL=http://localhost:11434
+```
+
+<Warning>
+  If you use git, add `.env` to `.gitignore` before pasting any key into the file. The project-scope `./.env` is especially risky because it lives in your repo root. If you think you already committed a key, rotate it at the provider's dashboard immediately — git history preserves deleted files and anyone who cloned the repo before you noticed already has the key.
+
+  ```bash
+  echo ".env" >> .gitignore && git add .gitignore
+  ```
+</Warning>

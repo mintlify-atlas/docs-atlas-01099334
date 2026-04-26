@@ -1,0 +1,65 @@
+---
+title: "What is thClaws?"
+description: "thClaws is an open-source, native-Rust AI agent workspace that runs locally on your machine — multi-provider, local-first, and sovereign by design."
+---
+
+thClaws is a native-Rust AI agent workspace you install and run on your own machine. It edits code, automates workflows, searches knowledge bases, and coordinates teams of agents — all in one binary. You describe what you want in natural language; thClaws reads your files, runs commands, uses tools, and streams its responses back to you as it works. Your data never leaves your machine unless you choose to send it to a cloud provider.
+
+## Three interfaces, one binary
+
+thClaws ships as a single binary with three interaction modes. You can switch between them at any time — they share the same session history, config, and agent engine.
+
+| Mode | Command | Best for |
+|---|---|---|
+| **Desktop GUI** | `thclaws` | Visual interface with Terminal, Chat, Files, and Team tabs |
+| **CLI REPL** | `thclaws --cli` | SSH sessions, headless servers, zero GUI overhead |
+| **Non-interactive** | `thclaws -p "prompt"` | Scripts, CI pipelines, shell one-liners |
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="Providers & models" icon="brain" href="/guides/providers-and-models">
+    Connect Anthropic, OpenAI, Gemini, Ollama, OpenRouter, DashScope, or Agentic Press. Switch providers or models mid-session with a slash command.
+  </Card>
+  <Card title="Skills" icon="wand-magic-sparkles" href="/extensions/skills">
+    Package reusable expert workflows as a directory with a `SKILL.md` file. The agent picks the right skill automatically or you invoke one explicitly.
+  </Card>
+  <Card title="MCP servers" icon="plug" href="/extensions/mcp-servers">
+    Plug in third-party tools — GitHub, filesystems, databases, browsers, Slack — via the Model Context Protocol. Both stdio and HTTP Streamable transports are supported.
+  </Card>
+  <Card title="Agent Teams" icon="users" href="/advanced/agent-teams">
+    Run multiple thClaws processes in parallel with a shared mailbox and task queue. One agent writes your backend while a teammate builds the frontend.
+  </Card>
+</CardGroup>
+
+## What makes it different
+
+**Multi-provider, not locked in.** thClaws supports Anthropic, OpenAI, Gemini, Alibaba DashScope, OpenRouter, Ollama, and Agentic Press — auto-detected by model name prefix. Switch mid-session with `/model` or swap the whole provider with `/provider`.
+
+**Built on open standards.** thClaws uses the [Model Context Protocol](https://modelcontextprotocol.io/) for tool servers and [`AGENTS.md`](https://agents.md) for project instructions — the vendor-neutral standard adopted by Google, OpenAI, Factory, Sourcegraph, and Cursor. Your configuration is portable to any tool that speaks the same standards.
+
+**Offline-capable.** Pair thClaws with a local [Ollama](https://ollama.com) install and run entirely against a local model — no cloud round-trip, no API key required.
+
+**Memory and project instructions.** Drop an `AGENTS.md` or `CLAUDE.md` in your repo and thClaws injects it into every prompt automatically, walking up from your working directory the same way git resolves `.gitignore`. A persistent memory store at `~/.config/thclaws/memory/` holds longer-lived facts across sessions.
+
+**Safe by default.** A filesystem sandbox scopes all file operations to your working directory. Destructive shell commands are flagged before execution. You approve every mutating tool call unless you opt into auto-approve.
+
+## Who uses thClaws
+
+thClaws is designed for everyone who works with information and wants AI assistance — not only engineers.
+
+- **Engineers** use the Terminal tab's REPL to write and refactor code, run shell commands, coordinate agent teams building full-stack features in parallel.
+- **Researchers, PMs, ops, legal, marketing, and finance teams** use the Chat tab to ask questions in natural language, read and draft documents, search knowledge bases, and automate routine tasks.
+
+Both audiences share the same session history, the same configuration, and the same provider — they just prefer a different surface.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Install thClaws" icon="download" href="/installation">
+    Download the pre-built binary for macOS, Linux, or Windows.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Configure a provider, run your first prompt, and try key slash commands.
+  </Card>
+</CardGroup>

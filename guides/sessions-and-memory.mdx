@@ -1,0 +1,203 @@
+---
+title: "Sessions, memory, and project instructions"
+description: "Persist conversations with append-only JSONL sessions, carry context across sessions with memory files, and encode project conventions in AGENTS.md."
+---
+
+thClaws offers three complementary systems for preserving context across time: **sessions** hold the raw conversation history for a specific thread of work, **memory** holds facts the agent should know in every session, and **project instructions** encode the conventions and rules that apply to a codebase. Understanding how they differ — and when to use each — keeps your agent focused without wasting tokens.
+
+---
+
+## Sessions
+
+A session is one persistent conversation between you and thClaws. It stores the full message history (user prompts, assistant responses, tool calls), the model and provider in use at the time, a creation timestamp, the working directory, and an optional human-readable title.
+
+### On-disk format
+
+Sessions are **append-only JSONL files** — one event per line — stored at `.thclaws/sessions/<id>.jsonl` inside your working directory. They are project-scoped: start thClaws in a different folder and you get a different session list.
+
+Each file starts with a header line:
+
+```json
+{"type":"header","id":"sess-181a2c7f4e3d5","model":"claude-sonnet-4-6","cwd":"/my/project","created":"2026-04-15T10:23:00Z"}
+```
+
+Subsequent lines are messages and events:
+
+```json
+{"type":"message","role":"user","content":[{"type":"text","text":"Add a login endpoint"}]}
+{"type":"message","role":"assistant","content":[...]}
+{"type":"rename","title":"login-endpoint-work"}
+```
+
+Because each line is standalone, removing one line does not corrupt the rest — useful when redacting sensitive content before sharing a file.
+
+### Auto-save
+
+Every assistant response is flushed to the session file as it lands. You do not need to explicitly save. If thClaws crashes mid-response, the session file still has everything up to the last completed event.
+
+### Session commands
+
+<Accordion title="/save — force a flush">
+  ```
+  ❯ /save
+  saved → ./.thclaws/sessions/sess-4f3a2b1c.jsonl
+  ```
+  Forces a flush to disk. Useful before running a risky command so you know the on-disk file matches memory. Under normal operation you do not need this.
+</Accordion>
+
+<Accordion title="/sessions — list saved sessions">
+  ```
+  ❯ /sessions
+    sess-4f3a2b1c · claude-sonnet-4-6 · 23 msg
+    refactor-auth · claude-sonnet-4-6 · 87 msg
+    sess-9a8b7c6d · gpt-4o · 12 msg
+  ```
+  Lists up to 20 most recent sessions. Titled sessions show their title; untitled ones show the UUID.
+</Accordion>
+
+<Accordion title="/load — resume by ID or title">
+  ```
+  ❯ /load sess-4f3a2b1c
+  loaded sess-4f3a2b1c (23 message(s))
+
+  ❯ /load refactor-auth
+  loaded refactor-auth (sess-9a8b7c6d) (87 message(s))
+  ```
+  Accepts a full session ID, a UUID prefix, or an exact title match. Replaces the current agent history so subsequent turns continue from where the old session left off.
+</Accordion>
+
+<Accordion title="/rename — give a session a readable title">
+  ```
+  ❯ /rename refactor-auth
+  session renamed → refactor-auth
+
+  ❯ /rename
+  session title cleared
+  ```
+  A titled session is easier to find with `/load` or in the sidebar. Pass no argument to clear the title and revert to the UUID. Rename events are appended to the JSONL file so the title travels with the session.
+</Accordion>
+
+<Accordion title="--resume — resume from the command line">
+  ```bash
+  thclaws --resume refactor-auth    # by title
+  thclaws --resume last             # most recent session
+  ```
+  Useful for scripting — resumes a session before you even enter the REPL. If the session is not found, thClaws warns and starts fresh.
+</Accordion>
+
+### When new sessions are created
+
+A new session starts automatically when:
+
+- You launch thClaws without `--resume`.
+- You run `/provider <name>` or `/model <name>` — history built for one provider's schema does not always replay cleanly to another, so thClaws forks a fresh session on every provider or model switch. The previous session auto-saves first.
+- You click `+` in the sidebar's Sessions section.
+
+### History compaction
+
+Long sessions eventually approach the provider's context window limit. Before every turn, thClaws estimates the token count of the current history. If it exceeds 100,000 tokens, older messages are compressed into a summary — recent turns stay verbatim; older tool results are replaced by a truncated preview, with the full content preserved in the original JSONL on disk.
+
+Force compaction early (for example, before a context-heavy task) with `/compact`.
+
+---
+
+## Memory
+
+Memory is a set of markdown files that thClaws reads on every turn and injects into the system prompt. Unlike sessions — which capture one thread of work — memory holds facts that should inform the agent across all sessions.
+
+### Directory layout
+
+```
+.thclaws/memory/
+├── MEMORY.md              one-line index (name and summary of each file)
+├── user_preferences.md    preferences, disliked approaches, past corrections
+├── project_context.md     in-flight work, decisions, blockers, key contacts
+└── reference_links.md     "bugs tracked in Linear ENG", "staging URL is …"
+```
+
+A global user memory is at `~/.config/thclaws/memory/`; project-scoped memory lives at `.thclaws/memory/` inside your working directory.
+
+### Memory file format
+
+Each memory file uses YAML frontmatter:
+
+```markdown
+---
+name: project_context
+description: Ongoing context about the Q2 refactor
+type: project
+---
+
+The billing module rewrite is blocked on legal review of the new
+pricing tiers. Target unblock date: 2026-05-15. Contact: Priya.
+```
+
+thClaws recognizes four memory types: `user`, `feedback`, `project`, and `reference`. The `MEMORY.md` index holds one-line pointers to each file; the full body is only loaded when explicitly requested.
+
+### Memory commands
+
+```
+❯ /memory
+  user_preferences [user] — what the user likes and dislikes
+  project_context [project] — ongoing Q2 refactor notes
+
+❯ /memory read project_context
+(prints the full file body)
+```
+
+<Note>
+  In v0.2.x, memory is user-edited. The agent reads these files on every turn but does not yet write back to them autonomously. A `Memory` tool that lets the agent persist facts through the permission gate is planned for a future release.
+</Note>
+
+---
+
+## Project instructions (AGENTS.md / CLAUDE.md)
+
+Project instructions are static markdown files that encode the conventions you want the agent to follow in a codebase. They are injected into the system prompt at startup and apply to every session.
+
+```markdown
+# Project conventions
+
+- Language: Rust 2021, `cargo fmt` before every commit.
+- Tests live alongside code in `#[cfg(test)]` modules.
+- Never touch files under `vendor/`.
+- Prefer `anyhow::Result` over `Box<dyn Error>` in application code.
+- Commit messages: imperative mood, ≤72 chars in the first line.
+```
+
+Both `AGENTS.md` (the vendor-neutral standard from Google, OpenAI, Factory, Sourcegraph, and Cursor) and `CLAUDE.md` (Claude Code's original convention) are supported. If both exist at the same location, thClaws includes both — `CLAUDE.md` first so per-vendor refinements layer on top of a shared baseline.
+
+### Load order
+
+thClaws loads instructions in this order (later entries refine earlier ones):
+
+1. `~/.claude/CLAUDE.md`, `~/.claude/AGENTS.md`, `~/.config/thclaws/AGENTS.md`, `~/.config/thclaws/CLAUDE.md` — user-global baseline
+2. Walk up from cwd: `CLAUDE.md` and `AGENTS.md` in each ancestor directory, root-most first (same behavior as `.gitignore`)
+3. `.claude/CLAUDE.md`, `.thclaws/CLAUDE.md`, `.thclaws/AGENTS.md` — project config directories
+4. Every `.md` file alphabetically in `.claude/rules/`, then `.thclaws/rules/` — additional rules files
+5. `CLAUDE.local.md`, `AGENTS.local.md` — local overrides, highest priority, typically gitignored
+
+Run `/context` in the REPL to see the combined system prompt.
+
+### Size budget
+
+Instructions go into the system prompt and cost tokens on every turn. Aim to keep:
+
+- `AGENTS.md` / `CLAUDE.md`: under 1 KB
+- `MEMORY.md` index: under 500 bytes
+- Each topic memory file: under 1 KB
+
+For larger reference material, keep it in a regular file and let the agent `Read` it only when relevant — or put it in a [knowledge base](/guides/knowledge-bases).
+
+---
+
+## When to use which system
+
+| System | Best for | Size | Persists across sessions |
+|---|---|---|---|
+| **AGENTS.md / CLAUDE.md** | Project conventions, coding standards, permanent rules | Small (&lt;1 KB) | Yes — static file, no retrieval needed |
+| **Memory** | Personal preferences, in-flight decisions, project contacts | Small (index + body refs) | Yes — loaded every turn by type |
+| **KMS (knowledge bases)** | Reference content, API notes, architecture docs, team playbooks | Unbounded | Yes — lazy-loaded via grep and page reads |
+| **Session history** | The current thread of work | Grows with conversation | Per-conversation — resume with `/load` |
+
+The rule of thumb: if a fact is still true in a month, it belongs in memory or project instructions. If it matters only for this specific conversation thread, it belongs in the session. If it is a body of reference content you look things up in, it belongs in a [knowledge base](/guides/knowledge-bases).

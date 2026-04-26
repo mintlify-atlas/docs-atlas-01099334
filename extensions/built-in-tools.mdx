@@ -1,0 +1,154 @@
+---
+title: "Built-in tools reference"
+description: "Complete reference for the ~20 built-in tools thClaws gives every agent: file I/O, shell, web, user interaction, task tracking, and more."
+---
+
+Every thClaws agent has access to a set of built-in tools that cover the full spectrum of coding tasks — reading and writing files, running shell commands, fetching URLs, tracking tasks, and spawning sub-agents. The agent picks tools autonomously; you see each call rendered as a `[tool: Name: detail]` line in the turn stream, followed by a `✓` (success) or `✗ <error>` indicator. If a tool fails, the model receives the error text and may retry with a different approach.
+
+## Reading the tool stream
+
+A typical turn looks like this:
+
+```
+❯ check if there's a README and show me its first section
+
+[tool: Glob: README*] ✓
+[tool: Read: README.md] ✓
+The README's first section is "Install" — it walks through…
+[tokens: 2100in/145out · 1.8s]
+```
+
+- `[tool: Name: detail]` — the tool being called with an abbreviated preview of its arguments (first path, command, URL, etc.).
+- Trailing `✓` — the tool returned successfully.
+- Trailing `✗ <error>` — the tool failed; the model sees the error message and may retry.
+
+## File tools
+
+These tools are scoped to the sandbox (see [Permissions](/guides/permissions)). The agent is trained to use `Glob` and `Grep` first to narrow down, then `Read` with a line-range slice, rather than loading a whole file at once.
+
+| Tool | Approval | Description |
+|------|----------|-------------|
+| `Ls` | auto | Non-recursive directory listing |
+| `Read` | auto | Read a file whole or by line range |
+| `Glob` | auto | Shell-glob pattern matching; respects `.gitignore` |
+| `Grep` | auto | Regex search across files; respects `.gitignore` |
+| `Write` | prompt | Create or overwrite a file |
+| `Edit` | prompt | Exact string replacement — fails if the target string is not unique |
+
+<Note>
+`Read` has no hard size cap enforced by the tool itself. On a multi-gigabyte file it will attempt to load the entire contents. If you need a strict upper bound, run in `ask` mode and deny the call.
+</Note>
+
+## Shell
+
+| Tool | Approval | Description |
+|------|----------|-------------|
+| `Bash` | prompt | Run an arbitrary shell command via `/bin/sh -c` |
+
+Key behaviors of `Bash`:
+
+- **Timeout** — defaults to 2 minutes (120,000 ms). You can override with `timeout_ms` up to a hard maximum of 10 minutes (600,000 ms). On timeout the child process is killed and thClaws reports the failure rather than returning partial output.
+- **Output truncation** — output over 50 KB is truncated in the model's view. A preview is kept; the full text is saved to `/tmp/thclaws-tool-output/<id>.txt` so you can inspect it. See [Tool output truncation](#tool-output-truncation).
+- **Destructive pattern flagging** — commands matching patterns like `rm -rf`, `sudo`, `curl | sh`, `dd if=`, `mkfs`, `> /dev/sda`, and dozens of others are flagged with a `⚠` warning before the approval prompt. The full pattern list lives in `crates/core/src/tools/bash.rs`.
+- **Long-running servers** — the agent is trained to background servers with `... &` or wrap them in `timeout 10 command`. If a server command is detected without a trailing `&`, thClaws captures 5 seconds of startup output and then returns — the process keeps running.
+- **Python venv auto-activation** — for `pip install`, `uvicorn`, `gunicorn`, `pytest`, `flask run`, and other Python tooling, thClaws sources `.venv/bin/activate` before running the command. If no `.venv` exists, it creates one first.
+
+## Web
+
+| Tool | Approval | Description |
+|------|----------|-------------|
+| `WebFetch` | prompt | HTTP GET with a 100 KB body cap; HTML is converted to Markdown |
+| `WebSearch` | prompt | Web search via Tavily, Brave, or DuckDuckGo |
+
+The search provider is selected automatically: `TAVILY_API_KEY` wins, then `BRAVE_SEARCH_API_KEY`, then DuckDuckGo (no key required, but lower result quality). You can override the provider explicitly with `searchEngine: "tavily"` in your [settings](/advanced/configuration).
+
+## User interaction
+
+| Tool | Approval | Description |
+|------|----------|-------------|
+| `AskUserQuestion` | auto | Pause the current turn and ask you a question |
+| `EnterPlanMode` | auto | Switch to planning mode — no filesystem or shell mutations until `ExitPlanMode` |
+| `ExitPlanMode` | auto | Resume normal execution after a planning turn |
+
+See [Interface and modes](/guides/interface-and-modes) for more on plan mode.
+
+## Task tracking
+
+| Tool | Approval | Description |
+|------|----------|-------------|
+| `TaskCreate` | auto | Add a new task or to-do item |
+| `TaskUpdate` | auto | Change a task's status: `pending`, `in_progress`, `completed`, or `deleted` |
+| `TaskGet` | auto | Look up a single task by ID |
+| `TaskList` | auto | List all current tasks |
+| `TodoWrite` | auto | Replace the entire to-do list in one call |
+
+`TaskCreate` / `TaskUpdate` / `TaskGet` / `TaskList` are the granular per-item interface. `TodoWrite` rewrites the whole list at once and is what the agent reaches for during long planning turns. View tasks mid-turn with `/tasks`.
+
+## Spawning agents
+
+| Tool | Approval | Description |
+|------|----------|-------------|
+| `Task` | prompt | Spawn a sub-agent to work on an isolated sub-problem |
+
+Sub-agents get their own tool registry and can recurse up to depth 3. See [Sub-agents](/advanced/subagents) for the full model.
+
+## Knowledge base (KMS)
+
+| Tool | Approval | Description |
+|------|----------|-------------|
+| `KmsRead` | auto | Read a single page from an attached knowledge base |
+| `KmsSearch` | auto | Search across all pages in one knowledge base |
+
+These tools are **only registered when at least one knowledge base is attached** to the current project via `/kms use NAME` or the sidebar checkbox. The agent sees each active KMS's `index.md` in the system prompt and uses these tools to pull in specific pages on demand.
+
+```
+[tool: KmsSearch(kms: "notes", pattern: "bearer")] ✓
+```
+
+`KmsSearch` returns `page:line:text` lines. Full workflow in [Knowledge bases](/guides/knowledge-bases).
+
+## MCP tools
+
+Every MCP server's tools are discovered at startup and registered under a `server__toolname` namespace (for example, `weather__get_forecast`, `github__list_issues`). All MCP tools require approval. See [MCP servers](/extensions/mcp-servers) for configuration.
+
+## Team tools
+
+When an agent team is enabled, the team lead and teammates gain an additional set of coordination tools:
+
+| Tool | Description |
+|------|-------------|
+| `TeamCreate` | Initialize a new agent team |
+| `SpawnTeammate` | Spawn a teammate agent in its own git worktree |
+| `SendMessage` | Send a message to a teammate or the lead |
+| `CheckInbox` | Read pending messages from the team inbox |
+| `TeamStatus` | Query the current status of all teammates |
+| `TeamTaskCreate` | Create a task on the shared team task board |
+| `TeamTaskList` | List tasks on the team task board |
+| `TeamTaskClaim` | Claim an unclaimed team task |
+| `TeamTaskComplete` | Mark a team task as complete |
+| `TeamMerge` | Merge a teammate's branch back into the lead branch |
+
+See [Agent teams](/advanced/agent-teams) for setup and workflow.
+
+## Tool output truncation
+
+Shell commands and file reads that produce more than 50 KB of output are truncated in the model's context window. A small preview is kept so the model can reason about the output; the full content is saved to `/tmp/thclaws-tool-output/<tool-id>.txt` for you to inspect. The model is informed about the truncation and the preview is usually enough to proceed.
+
+## Limiting which tools run
+
+Three mechanisms let you restrict the tool set:
+
+<CardGroup cols={2}>
+  <Card title="allowedTools / disallowedTools" icon="list-check">
+    Set in [settings](/advanced/configuration) to remove tools from the registry entirely. The model never sees them. Useful for read-only review workflows.
+  </Card>
+  <Card title="Agent definitions" icon="robot">
+    Per-agent tool scopes in agent `.md` frontmatter override the global registry. See [Sub-agents](/advanced/subagents).
+  </Card>
+  <Card title="Permissions" icon="shield">
+    Tools stay in the registry but prompt you before running. Answering `n` denies the call. See [Permissions](/guides/permissions).
+  </Card>
+  <Card title="Hooks" icon="webhook">
+    Shell scripts can fire on `pre_tool_use`, `post_tool_use`, `post_tool_use_failure`, and `permission_denied` events. See [Hooks](/advanced/hooks).
+  </Card>
+</CardGroup>

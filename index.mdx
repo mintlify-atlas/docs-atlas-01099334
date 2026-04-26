@@ -1,133 +1,77 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "thClaws: Native AI Agent Workspace"
+description: "thClaws is an open-source, native-Rust AI agent workspace that runs on your own machine. Multi-provider, local-first, sovereign by design."
 ---
 
-## Setting up
+thClaws is a native-Rust AI agent workspace you install and run on your own machine. It codes, automates workflows, searches knowledge bases, and coordinates teams of agents — all from a single binary. Connect any of seven LLM providers, invoke reusable skills, plug in MCP servers, and keep your data fully under your control.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Download the pre-built binary for macOS, Linux, or Windows and get running in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Configure your first provider, run your first prompt, and explore the three interfaces.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Providers & Models" icon="brain" href="/guides/providers-and-models">
+    Connect Anthropic, OpenAI, Gemini, Ollama, OpenRouter, DashScope, or Agentic Press.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Skills" icon="wand-magic-sparkles" href="/extensions/skills">
+    Package reusable workflows as skills and invoke them with a single slash command.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Three interfaces, one binary
 
-Everything you need to create world-class documentation.
+thClaws ships as a single binary with three ways to interact — choose based on your workflow, and switch any time.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={3}>
+  <Card title="Desktop GUI" icon="desktop" href="/guides/interface-and-modes">
+    A native window with Terminal, Chat, Files, and Team tabs. Full agent power in a visual interface.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="CLI REPL" icon="terminal" href="/guides/interface-and-modes">
+    Interactive terminal prompt for SSH sessions, headless servers, and scripting workflows.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Non-interactive" icon="bolt" href="/guides/interface-and-modes">
+    Run a single turn with `-p "prompt"` and exit. Ideal for CI pipelines and shell one-liners.
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+</CardGroup>
 
-## Make your content agent ready
+## What you can do
 
-Make your docs work for humans and AI agents alike.
+<CardGroup cols={2}>
+  <Card title="Agent Teams" icon="users" href="/advanced/agent-teams">
+    Run multiple agents in parallel with shared mailboxes, task queues, and git worktree isolation.
+  </Card>
+  <Card title="Knowledge Bases" icon="book" href="/guides/knowledge-bases">
+    Attach per-project or per-user wikis the agent searches and reads on demand — no embeddings needed.
+  </Card>
+  <Card title="MCP Servers" icon="plug" href="/extensions/mcp-servers">
+    Integrate GitHub, databases, browsers, Slack, and more via the Model Context Protocol.
+  </Card>
+  <Card title="Plugins" icon="puzzle-piece" href="/extensions/plugins">
+    Bundle skills, commands, agents, and MCP servers into one installable unit to share with your team.
+  </Card>
+  <Card title="Hooks" icon="webhook" href="/advanced/hooks">
+    Fire shell commands on tool events — log calls, send notifications, or enforce policies.
+  </Card>
+  <Card title="Permissions & Safety" icon="shield" href="/guides/permissions">
+    Filesystem sandbox, per-tool approval prompts, and fine-grained allow/deny lists.
+  </Card>
+</CardGroup>
 
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
-  </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
-  </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
-  </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
-  </Card>
-</Columns>
+## Reference
 
-## Need inspiration?
-
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="Slash Commands" icon="slash" href="/reference/slash-commands">
+    Complete reference for every built-in slash command and how to write your own.
+  </Card>
+  <Card title="Settings Schema" icon="gear" href="/reference/settings-schema">
+    Every configuration knob in `.thclaws/settings.json` and `~/.config/thclaws/settings.json`.
+  </Card>
+  <Card title="Built-in Tools" icon="wrench" href="/extensions/built-in-tools">
+    Reference for all tools the agent can call: file, shell, web, KMS, and team tools.
+  </Card>
+  <Card title="Changelog" icon="clock-rotate-left" href="/reference/changelog">
+    Version history and release notes for every thClaws release.
+  </Card>
+</CardGroup>

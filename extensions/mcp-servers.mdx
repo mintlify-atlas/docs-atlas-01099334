@@ -1,0 +1,168 @@
+---
+title: "MCP servers: extend thClaws with external tools"
+description: "Connect any MCP server to thClaws over stdio or HTTP, configure OAuth, manage servers at runtime, and troubleshoot common failures."
+---
+
+MCP — the **Model Context Protocol** — is Anthropic's open standard for giving LLMs structured access to external tools. Any MCP server runs as a subprocess (stdio transport) or listens over HTTPS (HTTP Streamable transport). thClaws discovers each server's tools at startup and registers them in the tool registry, namespaced by server name so there are no collisions.
+
+## Two transports
+
+### Stdio
+
+A local binary that speaks JSON-RPC on stdin/stdout. This is the most common form — every `@modelcontextprotocol/server-*` npm package works this way.
+
+```json
+{
+  "mcpServers": {
+    "weather": {
+      "command": "npx",
+      "args": ["-y", "@h1deya/mcp-server-weather"]
+    },
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_TOKEN": "ghp_…" }
+    }
+  }
+}
+```
+
+thClaws spawns the process, keeps it alive for the session, and communicates over the child's stdin/stdout pipes. Any additional environment variables you need to pass go in the `env` map.
+
+### HTTP Streamable
+
+A remote server you reach over HTTPS. OAuth 2.1 with PKCE is handled automatically for protected servers.
+
+```json
+{
+  "mcpServers": {
+    "agentic-cloud": {
+      "transport": "http",
+      "url": "https://api.agentic.cloud/mcp",
+      "headers": { "Authorization": "Bearer …" }
+    }
+  }
+}
+```
+
+For Bearer-token servers, set `headers` and you're done. For OAuth-protected servers, omit `headers` — on first use, thClaws opens your browser to complete the OAuth flow and caches tokens at `~/.config/thclaws/oauth_tokens.json`. Subsequent sessions use the cached token and refresh it automatically.
+
+## Configuration files
+
+thClaws reads MCP server configurations from multiple files, merging them in this order (project-level entries win on name clash):
+
+| Priority | File | Scope |
+|----------|------|-------|
+| 1 (lowest) | Plugin manifests (`mcpServers` block) | Plugin |
+| 2 | `~/.config/thclaws/mcp.json` | User-global |
+| 3 | `~/.claude/mcp.json` | Claude Code compat, user-global |
+| 4 | `.thclaws/mcp.json` | Project |
+| 5 (highest) | `.claude/mcp.json` | Claude Code compat, project |
+
+You can edit these files by hand, or use the `/mcp` commands below to let thClaws manage them for you.
+
+## Managing servers at runtime
+
+### Add a server
+
+```
+❯ /mcp add weather https://mcp.weather-example.com/v1
+[mcp-http] weather: probing with ping...
+mcp 'weather' added (project, 2 tool(s)) → .thclaws/mcp.json
+  - weather__get-forecast
+  - weather__get-alerts
+```
+
+The server is persisted to `.thclaws/mcp.json`, connected, and its tools are registered into the current session immediately — no restart needed. Add `--user` to write to `~/.config/thclaws/mcp.json` instead:
+
+```bash
+/mcp add --user weather https://mcp.weather-example.com/v1
+```
+
+### Remove a server
+
+```
+❯ /mcp remove weather
+mcp 'weather' removed from .thclaws/mcp.json (restart to drop active tools)
+```
+
+The entry is removed from the config file. The server's tools stay registered in the running session until you restart.
+
+### List active servers
+
+```
+❯ /mcp
+  weather (2 tool(s))
+    - weather__get-forecast
+    - weather__get-alerts
+  github (20 tool(s))
+    - github__list_issues
+    - github__create_issue
+    …
+```
+
+## Tool naming convention
+
+All MCP tool names are prefixed with the server name and a double-underscore separator: `weather__get_forecast`, not `get_forecast`. This prevents naming collisions between servers (two servers can both expose a `list` tool) and lets you deny a single server's tools without touching others:
+
+```json
+{
+  "permissions": {
+    "deny": ["github__create_issue"]
+  }
+}
+```
+
+The double-underscore is compatible with every provider's tool-name validation regex.
+
+## Approvals
+
+All MCP tools are **prompt-to-approve** by default — there is no way to mark an individual MCP tool as auto-approved except globally via `/permissions auto` or by adding an explicit `allow` entry for the tool name. See [Permissions](/guides/permissions).
+
+### Stdio spawn allowlist
+
+The first time thClaws spawns a new stdio server binary, it prompts for one-time approval and persists the decision to `mcp_allowlist.json`. Subsequent sessions start the server without asking again.
+
+## Troubleshooting
+
+<AccordionGroup>
+
+  <Accordion title="Stdio server fails to start">
+    ```
+    [mcp] weather … spawn failed: command not found: npx
+    ```
+
+    This usually means Node / npx is not installed or not on `PATH`. Install Node, verify `npx --version` works in a terminal, then try again. thClaws will continue running without that server's tools while it's failing to start.
+  </Accordion>
+
+  <Accordion title="HTTP server returns 200 with an error body">
+    Some OpenAI-compatible gateways wrap upstream errors in a single SSE data frame with HTTP 200. thClaws's parser detects these and surfaces them as hard errors so they're not silently swallowed:
+
+    ```
+    upstream error: rate limit exceeded (429)
+    ```
+
+    If you see `upstream error:` in the tool output, the remote server is misbehaving — file a bug with the server's operator.
+  </Accordion>
+
+  <Accordion title="OAuth flow issues">
+    OAuth tokens are cached at `~/.config/thclaws/oauth_tokens.json`. thClaws auto-refreshes using the refresh token on each session. If the refresh fails — because the server rotated its signing keys — delete the entry for that server from the cache file and reconnect to trigger a fresh browser flow:
+
+    ```bash
+    # Open the file in your editor and remove the entry for the failing server
+    $EDITOR ~/.config/thclaws/oauth_tokens.json
+    ```
+
+    Then run `/mcp add` for that server again.
+  </Accordion>
+
+</AccordionGroup>
+
+## Writing your own MCP server
+
+The MCP specification is at [modelcontextprotocol.io](https://modelcontextprotocol.io). Two official SDKs make it straightforward to get started:
+
+- **TypeScript** — `@modelcontextprotocol/sdk` on npm
+- **Python** — `modelcontextprotocol` on PyPI
+
+Once built, register your server via `/mcp add` (HTTP transport) or by adding an entry to `.thclaws/mcp.json` (stdio transport).

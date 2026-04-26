@@ -1,0 +1,146 @@
+---
+title: "Configuration reference for thClaws"
+description: "All thClaws settings live in JSON files with a clear precedence order. Learn where each file lives, what every key does, and how API keys are handled."
+---
+
+thClaws reads configuration from JSON files at well-defined locations and merges them in a fixed precedence order. Understanding the merge rules lets you set defaults globally, override them per project, and further override them at runtime with CLI flags.
+
+## Precedence order
+
+When two sources set the same key, the higher source wins:
+
+1. **CLI flags** — highest priority; override everything for the current session
+2. **`.thclaws/settings.json`** — project-level settings; committed to the repo
+3. **`~/.config/thclaws/settings.json`** — user-level settings; apply to all projects
+4. **`~/.claude/settings.json`** — Claude Code fallback; thClaws reads `model` and `permissions` from here if no thClaws config exists
+5. **Compiled-in defaults** — lowest priority; ship sane values for every setting
+
+<Note>
+  `.thclaws/settings.json` falls back to `.claude/settings.json` in the same directory for Claude Code compatibility. thClaws reads both formats.
+</Note>
+
+## Settings reference
+
+### Core settings
+
+<ParamField body="model" type="string" default="claude-sonnet-4-6">
+  The model identifier to use. Accepts any model ID your configured provider supports (e.g. `claude-sonnet-4-6`, `gpt-4o`, `ollama/llama3.2`, `gemini-2.0-flash`).
+</ParamField>
+
+<ParamField body="provider" type="string">
+  Explicit provider override. Normally inferred from `model`. Set this when you want to force a specific provider regardless of model name.
+</ParamField>
+
+<ParamField body="permissions" type="auto | ask | object" default="auto">
+  Tool permission mode.
+
+  - `"auto"` — all tools run without prompting
+  - `"ask"` — every tool call requires approval
+  - Object form: `{"allow": ["Read", "Glob", "Bash(*)"], "deny": ["WebFetch"]}` — pre-approve specific tools and block others. Compatible with the Claude Code settings format.
+</ParamField>
+
+<ParamField body="allowedTools" type="string[]">
+  Flat list of tool names to allow. Applied after `permissions.allow`, so this can narrow a broader allowlist. Example: `["Read", "Glob", "Grep"]`.
+</ParamField>
+
+<ParamField body="disallowedTools" type="string[]">
+  Flat list of tool names to block. Example: `["WebFetch", "Bash"]`.
+</ParamField>
+
+<ParamField body="maxIterations" type="number" default="50">
+  Maximum tool-use rounds per turn. Set to `0` for unlimited. Surfaces runaway loops before they burn your budget.
+</ParamField>
+
+<ParamField body="thinkingBudget" type="number" default="10000">
+  Extended-thinking token budget for Anthropic models. Set to `0` to disable. Has no effect on non-Anthropic providers.
+</ParamField>
+
+<ParamField body="searchEngine" type="tavily | brave | duckduckgo" default="auto">
+  Web search engine for the `WebSearch` tool. `"auto"` picks the best available engine based on which API keys are set.
+</ParamField>
+
+<ParamField body="teamEnabled" type="boolean" default="false">
+  Enable the Agent Teams feature: registers team tools (`TeamCreate`, `SpawnTeammate`, `SendMessage`, etc.), starts the inbox poller, and activates the GUI Team tab. See [Agent Teams](/advanced/agent-teams).
+
+  This flag does **not** affect the `Task` sub-agent tool — subagents are always available.
+</ParamField>
+
+<ParamField body="hooks" type="object">
+  Lifecycle hooks. Each key is an event name; each value is a shell command string. See [Hooks](/advanced/hooks) for the full event list and recipes.
+
+  ```json
+  {
+    "hooks": {
+      "session_end": "notify-send 'thClaws' 'Session done'",
+      "pre_tool_use": "echo \"$THCLAWS_TOOL_NAME\" >> /tmp/tools.log"
+    }
+  }
+  ```
+</ParamField>
+
+<ParamField body="kms.active" type="string[]">
+  Names of knowledge bases (KMS) attached to this project. Each active KMS's `index.md` is spliced into the system prompt and its search tools are registered. Managed via `/kms use <name>` and `/kms off <name>`.
+</ParamField>
+
+### Full example
+
+```json
+{
+  "model": "claude-sonnet-4-6",
+  "permissions": {
+    "allow": ["Read", "Glob", "Grep", "Write", "Edit", "Bash(*)"],
+    "deny": ["WebFetch"]
+  },
+  "maxIterations": 100,
+  "thinkingBudget": 8000,
+  "searchEngine": "tavily",
+  "teamEnabled": false,
+  "hooks": {
+    "session_end": "notify-send 'thClaws' 'Done'",
+    "post_tool_use": "[ \"$THCLAWS_TOOL_NAME\" = Edit ] && git add -A"
+  },
+  "kms": {
+    "active": ["company-docs"]
+  }
+}
+```
+
+## Open standard files
+
+thClaws honours several open-standard files that other AI coding tools also read. Place them in the project root or in `.thclaws/` as noted.
+
+| File | Purpose |
+|---|---|
+| `CLAUDE.md` or `AGENTS.md` | System prompt additions — instructions, conventions, and context appended to every session |
+| `.thclaws/skills/` or `.claude/skills/` | Skill catalog — installed skill bundles, loadable via `/<skill-name>` |
+| `.thclaws/agents/` or `.claude/agents/` | Sub-agent definitions — Markdown files with YAML frontmatter, loaded by the `Task` tool |
+| `.mcp.json` or `.thclaws/mcp.json` | MCP server configuration — registers Model Context Protocol servers into the tool registry |
+| `.thclaws-plugin/plugin.json` | Plugin manifest — declares skills, commands, MCP servers, and agent dirs contributed by the plugin |
+
+<Tip>
+  `CLAUDE.md` is the fastest way to give every session in a project persistent context — architecture decisions, code style rules, team conventions. Commit it to the repo so all contributors benefit automatically.
+</Tip>
+
+## API keys
+
+<Warning>
+  API keys are **never stored in settings files**. Storing secrets in JSON files that may be committed to version control is a significant security risk.
+</Warning>
+
+thClaws resolves API keys in this order:
+
+1. **OS keychain** — the preferred store; managed through the GUI Settings panel or the CLI key wizard on first run
+2. **Environment variables** — `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, etc., set in your shell or a `.env` file in the project root
+
+## Key environment variables
+
+These environment variables control thClaws behaviour at the process level — they are not set in `settings.json`.
+
+| Variable | Effect |
+|---|---|
+| `THCLAWS_CONFIG` | Path to an alternate settings JSON file. Overrides the normal `~/.config/thclaws/settings.json` lookup. Useful in CI or when managing multiple configs. |
+| `THCLAWS_DISABLE_KEYCHAIN` | Set to `1` to skip the OS keychain entirely and rely on env vars only |
+| `THCLAWS_KEYCHAIN_TRACE` | Set to any value to print keychain resolution steps to stderr — useful for debugging missing keys |
+| `THCLAWS_DEVTOOLS` | Set to `1` to open the GUI webview DevTools on launch |
+| `THCLAWS_SHOW_RAW` | Set to `1` to print the raw assistant response to stderr after each turn (dim, fenced block) |
+| `THCLAWS_MCP_ALLOW_ALL` | Set to `1` to auto-approve all MCP tool calls without prompting |
